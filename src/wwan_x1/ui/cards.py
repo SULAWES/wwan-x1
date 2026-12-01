@@ -1,0 +1,111 @@
+from datetime import date
+from decimal import Decimal
+
+from gi.repository import Adw, Gtk
+
+from ..api import request
+from ..display import plan_text
+from ..plans import dates, format_bytes, quota_bytes
+from .widgets import choices, clear, column, page, row
+
+
+class Cards:
+    def __init__(self, win):
+        self.win = win
+        self.body = column(18)
+        self.widget = page(self.body)
+
+    def edit(self, card, kind, plan=None):
+        name_only = kind == "name"
+        title = "编辑 SIM 名称" if name_only else ("编辑套餐" if plan else "添加套餐")
+        dialog = Adw.Window(title=title, transient_for=self.win, modal=True, default_width=430)
+        toolbar = Adw.ToolbarView()
+        bar = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        cancel = Gtk.Button(label="取消")
+        cancel.connect("clicked", lambda *_: dialog.close())
+        bar.pack_start(cancel)
+        save = Gtk.Button(label="保存")
+        save.add_css_class("suggested-action")
+        bar.pack_end(save)
+        toolbar.add_top_bar(bar)
+        body = column()
+        fields = Adw.PreferencesGroup(title=card["name"] or card["iccid"])
+        body.append(fields)
+
+        def entry(title, value):
+            e = Adw.EntryRow(title=title)
+            e.set_text(value)
+            fields.add(e)
+            return e
+
+        if name_only:
+            name = entry("名称", card["name"])
+        else:
+            today = date.today().isoformat()
+            amount = entry("每周期额度（GiB）", str(Decimal(plan["quota"])/(1 << 30)) if plan else "")
+            start = entry("有效期开始（YYYY-MM-DD）", plan["start"] if plan else today)
+            end = entry("有效期结束（含当天）", plan["end"] if plan else "")
+            cycle = choices(["不重置", "每月按起始日重置"])
+            cycle.set_selected(int(bool(plan and plan["cycle"] == "monthly")))
+            cycle.set_valign(Gtk.Align.CENTER)
+            row(fields, "额度周期").add_suffix(cycle)
+        error = Gtk.Label(xalign=0, wrap=True)
+        error.add_css_class("error")
+        body.append(error)
+        toolbar.set_content(page(body))
+        dialog.set_content(toolbar)
+        dialog.set_default_size(430, 310 if name_only else 460)
+
+        def failed(message):
+            save.set_sensitive(True)
+            error.set_label(message)
+
+        def saved(_):
+            dialog.close()
+            self.win.message("已保存")
+            self.win.reload_cards()
+
+        def submit(_):
+            try:
+                if name_only:
+                    args = ("Rename", card["iccid"], name.get_text())
+                else:
+                    dates(start.get_text(), end.get_text())
+                    args = ("SavePlan", card["iccid"], plan["id"] if plan else 0,
+                            quota_bytes(amount.get_text()), start.get_text(), end.get_text(),
+                            ("once", "monthly")[cycle.get_selected()])
+            except ValueError as exc:
+                failed(str(exc))
+                return
+            save.set_sensitive(False)
+            self.win.submit(lambda: request(*args), saved, on_error=failed)
+
+        save.connect("clicked", submit)
+        dialog.present()
+
+    def update(self, cards):
+        clear(self.body)
+        if not cards:
+            self.body.append(Adw.StatusPage(icon_name="auth-sim-symbolic", title="暂无已识别的 SIM 卡"))
+        for card in cards:
+            group = Adw.PreferencesGroup(title=card["name"] or card["provider"] or "SIM",
+                                         description=" · ".join(filter(None, (card["kind"], card["iccid"],
+                                                                              card["home"]))))
+            self.body.append(group)
+            name = row(group, "自定义名称")
+            name.set_subtitle(card["name"] or "尚未设置")
+            self.button(name, "编辑名称", lambda c=card: self.edit(c, "name"))
+            current = row(group, "当前套餐")
+            current.set_subtitle(plan_text(card["current"]) if card["current"] else "暂无生效套餐")
+            self.button(current, "添加套餐", lambda c=card: self.edit(c, "plan"))
+            for p in card["plans"]:
+                cycle = "每月重置" if p["cycle"] == "monthly" else "一次性"
+                item = row(group, f"{p['start']} — {p['end']}")
+                item.set_subtitle(f"#{p['id']} · {format_bytes(p['quota'])} · {cycle}")
+                self.button(item, "编辑套餐", lambda c=card, plan=p: self.edit(c, "plan", plan))
+
+    @staticmethod
+    def button(item, label, callback):
+        btn = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+        btn.connect("clicked", lambda *_: callback())
+        item.add_suffix(btn)

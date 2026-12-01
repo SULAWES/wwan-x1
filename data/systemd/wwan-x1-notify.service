@@ -1,0 +1,8 @@
+[Unit]
+Description=Deliver wwan-x1 plan notifications
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -m wwan_x1.notify

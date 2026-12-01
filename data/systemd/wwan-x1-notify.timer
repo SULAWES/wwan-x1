@@ -1,0 +1,11 @@
+[Unit]
+Description=Check wwan-x1 plan reminders
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=15s
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=graphical-session.target

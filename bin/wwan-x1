@@ -1,0 +1,4 @@
+#!/usr/bin/python3
+from wwan_x1.cli import main
+
+raise SystemExit(main())

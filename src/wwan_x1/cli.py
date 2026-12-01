@@ -1,0 +1,106 @@
+import argparse
+import json
+import sys
+from datetime import date
+
+from gi.repository import GLib
+
+from .api import request
+from .display import network_fields, plan_text, rate
+from .hardware import set_mode
+from .plans import dates, format_bytes, quota_bytes
+from .radio import MODE_LABELS
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="wwan-x1", description="移动宽带状态与本机流量统计")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    sub = p.add_subparsers(dest="command")
+    for cmd, help_text in (("gui", "打开图形界面"), ("status", "当前网络状态"),
+                           ("cards", "SIM 卡及套餐历史"), ("alerts", "当前套餐提醒")):
+        sub.add_parser(cmd, help=help_text)
+    usage = sub.add_parser("usage", help="查询流量（默认本月）")
+    today = date.today()
+    usage.add_argument("--start", default=today.replace(day=1).isoformat())
+    usage.add_argument("--end", default=today.isoformat())
+    usage.add_argument("--sim", default="", metavar="ICCID")
+    usage.add_argument("--operator", default="", metavar="MCCMNC")
+    usage.add_argument("--group", choices=("day", "month"), default="day")
+    name = sub.add_parser("rename", help="设置 SIM 名称")
+    name.add_argument("iccid")
+    name.add_argument("name")
+    plan = sub.add_parser("plan", help="添加或编辑套餐")
+    plan.add_argument("iccid")
+    plan.add_argument("--id", type=int, default=0, help="编辑已有套餐编号")
+    plan.add_argument("--gib", required=True)
+    plan.add_argument("--start", required=True)
+    plan.add_argument("--end", required=True)
+    plan.add_argument("--cycle", choices=("once", "monthly"), default="once")
+    mode = sub.add_parser("mode", help="设置基带网络模式")
+    mode.add_argument("mode", choices=MODE_LABELS)
+    mode.add_argument("--modem", help="基带 D-Bus 对象路径（多基带时必填）")
+    return p
+
+
+def render(cmd, data):
+    if cmd == "status":
+        if data["error"]:
+            return "采集暂不可用：" + data["error"]
+        lines = []
+        for m in data["modems"]:
+            lines += [f"{m['model']} · {m['state']}  {m['path']}"]
+            lines += [f"  {k}  {v}" for k, v in network_fields(m).items()]
+            lines += [f"  下载 {rate(m['rx_rate'])}   上传 {rate(m['tx_rate'])}",
+                      "  可选模式  " + (", ".join(m["modes"]) or "无")]
+            if m["plan"]:
+                lines += ["  " + plan_text(m["plan"]), "  套餐有效至 " + m["plan"]["end"]]
+        return "\n".join(lines) or "未检测到移动宽带基带"
+    if cmd == "cards":
+        lines = []
+        for c in data:
+            lines.append(f"{c['iccid']}  {c['name'] or c['kind'] or 'SIM'}  {c['provider']} {c['home']}")
+            if c["current"]:
+                lines.append("  " + plan_text(c["current"]))
+            for p in c["plans"]:
+                lines.append(f"  #{p['id']}  {p['start']} — {p['end']}  {format_bytes(p['quota'])}  {p['cycle']}")
+        return "\n".join(lines) or "暂无已识别的 SIM 卡"
+    if cmd == "usage":
+        lines = ["日期         下载             上传             合计"]
+        for r in data["rows"]:
+            lines.append(f"{r['bucket']:<11} {format_bytes(r['rx']):<15} {format_bytes(r['tx']):<15} {format_bytes(r['rx']+r['tx'])}")
+        lines.append(f"总计        {format_bytes(data['rx']):<15} {format_bytes(data['tx']):<15} {format_bytes(data['total'])}")
+        return "\n".join(lines)
+    if cmd == "alerts":
+        return "\n".join(a["title"] + " · " + a["body"] for a in data) or "暂无提醒"
+    return "已保存"
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    cmd = a.command or "status"
+    try:
+        if cmd == "gui":
+            from .ui.app import run
+            return run()
+        if cmd == "usage":
+            dates(a.start, a.end)
+            data = request("Usage", a.start, a.end, a.sim, a.operator, a.group)
+        elif cmd == "rename":
+            data = request("Rename", a.iccid, a.name)
+        elif cmd == "plan":
+            dates(a.start, a.end)
+            data = request("SavePlan", a.iccid, a.id, quota_bytes(a.gib), a.start, a.end, a.cycle)
+        elif cmd == "mode":
+            paths = [m["path"] for m in request("Status")["modems"]]
+            path = a.modem or (paths[0] if len(paths) == 1 else None)
+            if path not in paths:
+                raise ValueError("请使用 status 查看基带，并用 --modem 指定")
+            set_mode(path, a.mode)
+            data = None
+        else:
+            data = request(cmd.capitalize())
+        print(json.dumps(data, ensure_ascii=False, indent=2) if a.json else render(cmd, data))
+        return 1 if cmd == "status" and data["error"] else 0
+    except (ValueError, OverflowError, GLib.Error, OSError) as exc:
+        print(f"wwan-x1: {exc}", file=sys.stderr)
+        return 1

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=wwan-x1
+Comment=Mobile broadband status and per-SIM data usage
+Comment[zh_CN]=查看移动宽带状态和各张 SIM 卡的流量
+Exec=wwan-x1 gui
+Icon=network-cellular-symbolic
+Categories=System;Monitor;GTK;
+Terminal=false
+StartupNotify=true
