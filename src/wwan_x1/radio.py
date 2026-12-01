@@ -20,11 +20,20 @@ def modes(supported):
     return choices
 
 
-def signal_value(signal):
-    for metric, technologies in (("rsrp", ("Nr5g", "Lte")),
-                                 ("rscp", ("Umts",)),
-                                 ("rssi", ("Nr5g", "Lte", "Umts", "Gsm", "Evdo", "Cdma"))):
-        for tech in technologies:
+# MMModemAccessTechnology flags grouped by the corresponding Signal dictionary.
+SIGNAL_TECHNOLOGIES = (
+    ("Nr5g", 1 << 15), ("Lte", (1 << 14) | (1 << 16) | (1 << 17)),
+    ("Umts", 0b11111 << 5), ("Gsm", 0b1111 << 1),
+    ("Evdo", 0b111 << 11), ("Cdma", 1 << 10),
+)
+
+
+def signal_value(signal, access):
+    if access == ANY:
+        return None
+    active = [tech for tech, mask in SIGNAL_TECHNOLOGIES if access & mask]
+    for metric in ("rsrp", "rscp", "rssi"):
+        for tech in active:
             reading = signal.get(tech, {}).get(metric)
             if isinstance(reading, (int, float)) and -200 < reading < 0:
                 return {"value": round(reading, 1), "metric": metric.upper()}

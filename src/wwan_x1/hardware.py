@@ -71,13 +71,14 @@ def describe(path, interfaces, sims, bearers, devices):
     reg = gpp.get("RegistrationState")
     roaming = True if reg in (5, 7, 10) else False if reg in (1, 6, 9) else None
     quality, recent = modem.get("SignalQuality", (0, False))
+    access = modem.get("AccessTechnologies", 0)
     status = dict(path=path, model=modem.get("Model") or modem.get("PrimaryPort") or path,
                   iccid=iccid, home=home, provider=provider, kind=kind, operator=operator,
                   network=gpp.get("OperatorName", ""), roaming=roaming,
                   state=STATE.get(modem.get("State"), "未知"), quality=quality if recent or quality else None,
                   quality_recent=recent, mode_description=mode_description(pair),
-                  dbm=signal_value(interfaces.get(SIGNAL, {})),
-                  technology=technology(modem.get("AccessTechnologies", 0)),
+                  dbm=signal_value(interfaces.get(SIGNAL, {}), access),
+                  technology=technology(access),
                   modes=list(options), mode=current, ipv4=[], ipv6=[], interfaces=[])
     grouped = defaultdict(list)
     for bp in modem.get("Bearers", []):

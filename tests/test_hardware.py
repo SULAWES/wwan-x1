@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from wwan_x1.hardware import GPP, MODEM, describe, set_mode
+from wwan_x1.hardware import GPP, MODEM, SIGNAL, describe, set_mode
 from wwan_x1.radio import modes, signal_value
 
 
@@ -25,9 +25,21 @@ class HardwareTests(unittest.TestCase):
             send.assert_called_once()
 
     def test_signal(self):
-        self.assertEqual(signal_value({"Lte": {"rssi": -70, "rsrp": -98},
-                                       "Nr5g": {"rsrp": -102}}), {"metric": "RSRP", "value": -102})
-        self.assertIsNone(signal_value({}))
+        signal = {"Lte": {"rssi": -70, "rsrp": -98}, "Nr5g": {"rsrp": -102},
+                  "Umts": {"rscp": -90}, "Gsm": {"rssi": -75}}
+        for access, metric, value in ((1 << 15, "RSRP", -102), (1 << 14, "RSRP", -98),
+                                      (1 << 17, "RSRP", -98), (3 << 14, "RSRP", -102),
+                                      (1 << 6, "RSCP", -90), (1 << 4, "RSSI", -75)):
+            with self.subTest(access=access):
+                view, _ = describe("/m", {MODEM: {"AccessTechnologies": access}, SIGNAL: signal}, {}, {}, {})
+                self.assertEqual(view["dbm"], {"metric": metric, "value": value})
+        self.assertIsNone(signal_value(signal, 0))
+        self.assertIsNone(signal_value(signal, 0xffffffff))
+        self.assertIsNone(signal_value({"Lte": signal["Lte"]}, 1 << 15))
+        del signal["Nr5g"]["rsrp"]
+        self.assertEqual(signal_value(signal, 3 << 14)["value"], -98)
+        del signal["Lte"]["rsrp"]
+        self.assertEqual(signal_value(signal, 1 << 14), {"metric": "RSSI", "value": -70})
 
     def test_ppp_and_multiple_bearers(self):
         obj = {MODEM: {"Sim": "/s", "Bearers": ["/a", "/b", "/attach"],
