@@ -1,0 +1,48 @@
+import unittest
+from unittest.mock import patch
+
+from wwan_x1.hardware import GPP, MODEM, describe, set_mode
+from wwan_x1.radio import modes, signal_value
+
+
+class HardwareTests(unittest.TestCase):
+    def test_advertised_modes(self):
+        choices = modes([(28, 0), (24, 16), (16, 0), (8, 0), (28, 16)])
+        self.assertEqual(choices, {"auto": (28, 0), "prefer-5g": (24, 16), "4g-only": (8, 0)})
+        self.assertEqual(modes([(16, 0), (24, 0)]), {"auto": (24, 0)})
+        self.assertEqual(modes([(16, 0)]), {})
+
+    def test_mode_call_signature_and_unsupported_rejection(self):
+        with patch("wwan_x1.hardware.Gio.bus_get_sync"), patch(
+            "wwan_x1.hardware.properties", return_value={"SupportedModes": [(24, 16)]}
+        ), patch("wwan_x1.hardware.call") as send:
+            set_mode("/modem", "prefer-5g")
+            params = send.call_args.args[-1]
+            self.assertEqual(params.get_type_string(), "((uu))")
+            self.assertEqual(params.unpack(), ((24, 16),))
+            with self.assertRaises(ValueError):
+                set_mode("/modem", "4g-only")
+            send.assert_called_once()
+
+    def test_signal(self):
+        self.assertEqual(signal_value({"Lte": {"rssi": -70, "rsrp": -98},
+                                       "Nr5g": {"rsrp": -102}}), {"metric": "RSRP", "value": -102})
+        self.assertIsNone(signal_value({}))
+
+    def test_ppp_and_multiple_bearers(self):
+        obj = {MODEM: {"Sim": "/s", "Bearers": ["/a", "/b", "/attach"],
+                       "SignalQuality": (50, True)}, GPP: {"OperatorCode": "00201", "RegistrationState": 5}}
+        sims = {"/s": {"SimIdentifier": "profile", "SimType": 2, "OperatorIdentifier": "00101"}}
+        data = {"Connected": True, "Interface": "ttyUSB0", "Ip4Config": {"method": 1}}
+        bearers = {"/a": data, "/b": data, "/attach": dict(data, BearerType=2)}
+        devices = {"ppp0": ("/m", {4: ["192.0.2.1"], 6: ["2001:db8::1"]})}
+        view, links = describe("/m", obj, sims, bearers, devices)
+        self.assertEqual(view["home"], "00101")
+        self.assertTrue(view["roaming"])
+        self.assertEqual(view["kind"], "eSIM")
+        self.assertEqual(view["ipv6"], ["2001:db8::1"])
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0].iface, "ppp0")
+        self.assertEqual(links[0].bearers, ("/a", "/b"))
+        self.assertEqual(describe("/m", obj, {}, bearers, devices)[1], [])
+        self.assertEqual(describe("/m", obj, sims, bearers, {})[1], [])

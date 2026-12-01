@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=org.wwan.X1.Collector1
+Exec=/usr/bin/python3 -m wwan_x1.service
+User=root
+SystemdService=wwan-x1.service

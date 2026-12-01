@@ -1,0 +1,23 @@
+[Unit]
+Description=wwan-x1 traffic collector
+After=dbus.service ModemManager.service NetworkManager.service
+
+[Service]
+Type=dbus
+BusName=org.wwan.X1.Collector1
+ExecStart=/usr/bin/python3 -m wwan_x1.service
+Restart=on-failure
+RestartSec=5
+StateDirectory=wwan-x1
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
