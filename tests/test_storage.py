@@ -75,6 +75,31 @@ class StoreTests(unittest.TestCase):
                             (1_000_000_000, "1.00 GB"), (1 << 30, "1.07 GB")):
             self.assertEqual(format_bytes(size), label)
 
+    def test_calibration_tracks_new_usage_and_resets_next_cycle(self):
+        today = date(2024, 2, 1)
+        self.store.save_plan("a", 0, 100, "2024-01-31", "2024-04-30", "monthly")
+        self.store.save_plan("b", 0, 1000, "2024-01-01", "2024-03-01", "once")
+        before = self.store.usage("2024-01-01", "2024-04-30")
+        for target in (140, 20, 20, 0):
+            self.store.calibrate_plan("a", 1, target, "2024-01-31", today)
+            a, b = self.store.cards(today)
+            self.assertEqual((a["current"]["measured"], a["current"]["used"]), (100, target))
+            self.assertEqual(a["current"]["remaining"], max(100-target, 0))
+            self.assertEqual(b["current"]["used"], 510)
+            self.assertEqual(bool(self.store.alerts(today)), target >= 90)
+            self.assertEqual(self.store.usage("2024-01-01", "2024-04-30"), before)
+        self.store.record([], [("a", "unknown", "2024-02-02", 5, 10)])
+        self.store.db.close()
+        self.store = Store(self.path)
+        self.assertEqual(self.store.cards(date(2024, 2, 2))[0]["current"]["used"], 15)
+        self.assertEqual(self.store.cards(date(2024, 2, 29))[0]["current"]["used"], 0)
+        for iccid, target, when in (("b", 10, today), ("a", -1, today), ("a", 20, date(2024, 2, 29)),
+                                    ("a", 20, date(2024, 5, 1))):
+            with self.assertRaises(ValueError):
+                self.store.calibrate_plan(iccid, 1, target, "2024-01-31", when)
+        self.store.delete_plan("a", 1)
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM plan_calibrations").fetchone()[0], 0)
+
     def test_delete_removes_only_selected_plan(self):
         today = date(2024, 2, 1)
         self.store.rename("a", "旅行卡")
@@ -110,6 +135,7 @@ class StoreTests(unittest.TestCase):
             INSERT INTO plans VALUES(42, 'a', 100, '2024-02-01', '2024-02-29', 'once');
         """)
         before = self.store.cards(date(2024, 2, 1))
+        self.store.db.execute("DROP TABLE plan_calibrations")  # Schema shipped before calibration.
         self.store.db.close()
         self.store = Store(self.path)
         self.assertEqual(self.store.cards(date(2024, 2, 1)), before)

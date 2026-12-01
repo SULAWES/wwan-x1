@@ -41,6 +41,10 @@ def parser():
     delete = sub.add_parser("delete-plan", help="删除指定 SIM 的套餐配置")
     delete.add_argument("iccid")
     delete.add_argument("--id", type=int, required=True, help="要删除的套餐编号")
+    calibrate = sub.add_parser("calibrate-plan", help="校准套餐本周期的已用流量")
+    calibrate.add_argument("iccid")
+    calibrate.add_argument("--id", type=int, required=True, help="当前套餐编号")
+    calibrate.add_argument("--used", required=True, help="本周期实际已用流量，例如 1.5GB 或 500MB")
     mode = sub.add_parser("mode", help="设置基带网络模式")
     mode.add_argument("mode", choices=MODE_LABELS)
     mode.add_argument("--modem", help="基带 D-Bus 对象路径（多基带时必填）")
@@ -79,6 +83,8 @@ def render(cmd, data):
         return "\n".join(a["title"] + " · " + a["body"] for a in data) or "暂无提醒"
     if cmd == "delete-plan":
         return "已删除套餐"
+    if cmd == "calibrate-plan":
+        return "已校准本周期用量"
     return "已保存"
 
 
@@ -98,6 +104,8 @@ def main(argv=None):
             dates(a.start, a.end)
             quota = quota_bytes(a.gib) if a.gib is not None else parse_bytes(a.quota)
             data = request("SavePlan", a.iccid, a.id, quota, a.start, a.end, a.cycle)
+        elif cmd == "calibrate-plan":
+            data = request("CalibratePlan", a.iccid, a.id, parse_bytes(a.used, allow_zero=True), "")
         elif cmd == "delete-plan":
             data = request("DeletePlan", a.iccid, a.id)
         elif cmd == "mode":

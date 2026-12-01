@@ -11,6 +11,7 @@ METHODS = {
     "Rename": ("s", "s"),
     "SavePlan": ("s", "x", "x", "s", "s", "s"),
     "DeletePlan": ("s", "x"),
+    "CalibratePlan": ("s", "x", "x", "s"),
 }
 XML = "<node><interface name='%s'>%s</interface></node>" % (NAME, "".join(
     f"<method name='{method}'>" + "".join(f"<arg type='{t}' direction='in'/>" for t in types)

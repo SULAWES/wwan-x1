@@ -39,6 +39,10 @@ class Store:
                 self.db.execute("""INSERT INTO plans(id, iccid, quota, start, end, cycle)
                                    SELECT id, iccid, quota, start, end, cycle FROM plans_legacy""")
                 self.db.execute("DROP TABLE plans_legacy")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS plan_calibrations (
+                plan_id INTEGER PRIMARY KEY REFERENCES plans(id) ON DELETE CASCADE,
+                period_start TEXT NOT NULL, offset_bytes INTEGER NOT NULL
+            )""")
 
     def record(self, cards, deltas):
         with self.db:
@@ -95,6 +99,32 @@ class Store:
             if not deleted.rowcount:
                 raise ValueError("未找到该套餐")
 
+    def measured_usage(self, iccid, start, end):
+        return self.db.execute("""
+            SELECT coalesce(sum(rx+tx),0) FROM usage WHERE iccid=? AND day BETWEEN ? AND ?
+        """, (iccid, start, end)).fetchone()[0]
+
+    def calibrate_plan(self, iccid, plan_id, used, expected_start="", today=None):
+        if not 0 <= used <= 2**63 - 1:
+            raise ValueError("已用流量必须是有效的非负字节数")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            plan = self.db.execute("SELECT * FROM plans WHERE iccid=? AND id=?", (iccid, plan_id)).fetchone()
+            if plan is None:
+                raise ValueError("未找到该套餐")
+            window = period(plan, today or date.today())
+            if window is None:
+                raise ValueError("只能校准当前生效的套餐")
+            start, end = (d.isoformat() for d in window)
+            if expected_start and expected_start != start:
+                raise ValueError("套餐周期已变更，请刷新后重新校准")
+            offset = used - self.measured_usage(iccid, start, end)
+            self.db.execute("""
+                INSERT INTO plan_calibrations(plan_id, period_start, offset_bytes) VALUES(?,?,?)
+                ON CONFLICT(plan_id) DO UPDATE SET period_start=excluded.period_start,
+                                                   offset_bytes=excluded.offset_bytes
+            """, (plan_id, start, offset))
+
     def usage(self, start, end, iccid="", operator="", group="day"):
         first, last = dates(start, end)
         if group not in ("day", "month"):
@@ -128,11 +158,13 @@ class Store:
                 window = period(plan, today)
                 if window:
                     start, end = (d.isoformat() for d in window)
-                    used = self.db.execute("""
-                        SELECT coalesce(sum(rx+tx),0) FROM usage WHERE iccid=? AND day BETWEEN ? AND ?
-                    """, (iccid, start, end)).fetchone()[0]
+                    measured = self.measured_usage(iccid, start, end)
+                    calibration = self.db.execute("""
+                        SELECT offset_bytes FROM plan_calibrations WHERE plan_id=? AND period_start=?
+                    """, (plan["id"], start)).fetchone()
+                    used = max(0, measured + (calibration[0] if calibration else 0))
                     card["current"] = dict(plan, period_start=start, period_end=end,
-                                           used=used, remaining=max(0, plan["quota"]-used))
+                                           measured=measured, used=used, remaining=max(0, plan["quota"]-used))
                     break
             result.append(card)
         return result

@@ -17,7 +17,8 @@ class Cards:
 
     def edit(self, card, kind, plan=None):
         name_only = kind == "name"
-        title = "编辑 SIM 名称" if name_only else ("编辑套餐" if plan else "添加套餐")
+        calibrating = kind == "calibrate"
+        title = {"name": "编辑 SIM 名称", "calibrate": "校准本周期用量"}.get(kind, "编辑套餐" if plan else "添加套餐")
         dialog = Adw.Window(title=title, transient_for=self.win, modal=True, default_width=430)
         toolbar = Adw.ToolbarView()
         bar = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
@@ -40,6 +41,10 @@ class Cards:
 
         if name_only:
             name = entry("名称", card["name"])
+        elif calibrating:
+            fields.set_description(f"{plan['period_start']} — {plan['period_end']}\n"
+                                   f"本机计量 {format_bytes(plan['measured'])} · 套餐已用 {format_bytes(plan['used'])}")
+            amount = entry("运营商显示的本周期已用流量（GB / MB / KB）", "")
         else:
             today = date.today().isoformat()
             amount = entry("每周期额度（GB / MB / KB）",
@@ -55,7 +60,7 @@ class Cards:
         body.append(error)
         toolbar.set_content(page(body))
         dialog.set_content(toolbar)
-        dialog.set_default_size(430, 310 if name_only else 460)
+        dialog.set_default_size(430, 310 if name_only or calibrating else 460)
 
         def failed(message):
             save.set_sensitive(True)
@@ -70,6 +75,9 @@ class Cards:
             try:
                 if name_only:
                     args = ("Rename", card["iccid"], name.get_text())
+                elif calibrating:
+                    args = ("CalibratePlan", card["iccid"], plan["id"],
+                            parse_bytes(amount.get_text(), allow_zero=True), plan["period_start"])
                 else:
                     dates(start.get_text(), end.get_text())
                     args = ("SavePlan", card["iccid"], plan["id"] if plan else 0,
@@ -117,6 +125,8 @@ class Cards:
             self.button(name, "编辑名称", lambda c=card: self.edit(c, "name"))
             current = row(group, "当前套餐")
             current.set_subtitle(plan_text(card["current"]) if card["current"] else "暂无生效套餐")
+            if card["current"]:
+                self.button(current, "校准用量", lambda c=card: self.edit(c, "calibrate", c["current"]))
             self.button(current, "添加套餐", lambda c=card: self.edit(c, "plan"))
             for p in card["plans"]:
                 cycle = "每月重置" if p["cycle"] == "monthly" else "一次性"
