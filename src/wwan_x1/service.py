@@ -28,11 +28,11 @@ class Collector:
         self.sleeping = False
         self.pending = None
 
-    def poll(self):
-        if self.sleeping:
+    def poll(self, *, final=False):
+        if self.sleeping or (final and not self.meter.previous):
             return True
         try:
-            views, cards, links = self.hardware.scan(enable_signal=True)
+            views, cards, links = self.hardware.scan(enable_signal=not final)
             wall = time.time()
             rates, deltas = self.meter.sample(links, time.clock_gettime(time.CLOCK_BOOTTIME), wall)
             self.store.record(cards, deltas)
@@ -68,6 +68,10 @@ class Collector:
                             BEARER: {"Connected", "Suspended", "Interface"}}
                 if not relevant.get(iface, set()).intersection(set(changed) | set(invalidated)):
                     return
+                if iface == GPP:
+                    self.meter.operator_changed(path, changed.get("OperatorCode"))
+                    self.schedule()
+                    return
             elif interface == OBJECTS:
                 path = params.unpack()[0]
             else:
@@ -76,7 +80,10 @@ class Collector:
             self.schedule()
 
         def sleep_changed(bus, sender, path, interface, member, params):
-            self.sleeping, = params.unpack()
+            sleeping, = params.unpack()
+            if sleeping:
+                self.poll(final=True)
+            self.sleeping = sleeping
             self.meter.invalidate()
             if self.sleeping:
                 self.views = []
@@ -154,6 +161,8 @@ def main():
     try:
         loop.run()
     finally:
+        if not name_lost:
+            collector.poll(final=True)
         Gio.bus_unown_name(owner)
         store.db.close()
     return int(name_lost)

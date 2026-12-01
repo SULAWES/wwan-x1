@@ -13,14 +13,20 @@ class Link:
     iface: str
     bearers: tuple[str, ...]
 
+    @property
+    def session(self):
+        return self.modem, self.sim_path, self.iccid, self.iface, self.bearers
+
 
 @dataclass
 class Reading:
+    link: Link
     index: int
     rx: int
     tx: int
     clock: float
     wall: float
+    operator_uncertain: bool = False
 
 
 def read_counter(iface, root=Path("/sys/class/net")):
@@ -59,8 +65,14 @@ class Meter:
         if path is None:
             self.previous.clear()
         else:
-            self.previous = {link: r for link, r in self.previous.items()
-                             if path not in (link.modem, link.sim_path, *link.bearers)}
+            self.previous = {iface: r for iface, r in self.previous.items()
+                             if path not in (r.link.modem, r.link.sim_path, *r.link.bearers)}
+
+    def operator_changed(self, path, code):
+        # Several PLMN changes can arrive before the next counter read.
+        for reading in self.previous.values():
+            if reading.link.modem == path and reading.link.operator != code:
+                reading.operator_uncertain = True
 
     def sample(self, links, clock, wall, counter=read_counter):
         current, rates, deltas = {}, {}, []
@@ -74,10 +86,10 @@ class Meter:
             values = counter(iface)
             if values is None:
                 continue
-            now = Reading(*values, clock, wall)
-            current[link] = now
-            old = self.previous.get(link)
-            if old is None or now.index != old.index:
+            now = Reading(link, *values, clock, wall)
+            current[iface] = now
+            old = self.previous.get(iface)
+            if old is None or now.index != old.index or old.link.session != link.session:
                 continue
             elapsed = clock - old.clock
             rx, tx = now.rx-old.rx, now.tx-old.tx
@@ -87,7 +99,10 @@ class Meter:
             rate[0] += rx / elapsed
             rate[1] += tx / elapsed
             if rx or tx:
+                operator = link.operator
+                if old.operator_uncertain or operator != old.link.operator:
+                    operator = "unknown"
                 for day, down, up in daily_parts(old.wall, wall, rx, tx):
-                    deltas.append((link.iccid, link.operator, day, down, up))
+                    deltas.append((link.iccid, operator, day, down, up))
         self.previous = current
         return rates, deltas

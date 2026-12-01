@@ -27,12 +27,35 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(self.sample(self.link)[1], [])
 
     def test_identity_boundaries(self):
-        for change in (dict(iccid="cardB"), dict(operator="00201"), dict(bearers=("/b/9",)),
+        for change in (dict(iccid="cardB"), dict(modem="/m/2"), dict(bearers=("/b/9",)),
                        dict(sim_path="/s/2"), dict(iface="wwan2")):
             with self.subTest(change=change):
                 self.sample(self.link)
                 self.counts = (1, self.counts[1]+800, self.counts[2]+80)
                 self.assertEqual(self.sample(replace(self.link, **change)), ({}, []))
+
+    def test_plmn_transition_preserves_bytes_and_rate(self):
+        new = replace(self.link, operator="00201")
+        self.counts = (1, 1090, 630)
+        rates, rows = self.sample(new)
+        self.assertEqual(rates[new.modem], [30, 10])
+        self.assertEqual((rows[0][1], *rows[0][-2:]), ("unknown", 90, 30))
+        self.counts = (1, 1120, 645)
+        rows = self.sample(new)[1]
+        self.assertEqual((rows[0][1], *rows[0][-2:]), ("00201", 30, 15))
+
+    def test_multiple_operator_events_before_sample(self):
+        self.meter.operator_changed(self.link.modem, "00201")
+        self.meter.operator_changed(self.link.modem, self.link.operator)
+        self.counts = (1, 1060, 610)
+        self.assertEqual(self.sample(self.link)[1][0][1], "unknown")
+        self.meter.operator_changed(self.link.modem, self.link.operator)
+        self.counts = (1, 1070, 620)
+        self.assertEqual(self.sample(self.link)[1][0][1], self.link.operator)
+
+    def test_operator_change_does_not_bridge_interface_reset(self):
+        self.counts = (2, 8000, 9000)
+        self.assertEqual(self.sample(replace(self.link, operator="00201")), ({}, []))
 
     def test_disconnect_restart_reset_and_resume(self):
         self.sample()
