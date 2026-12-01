@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from wwan_x1.plans import period, quota_bytes
+from wwan_x1.plans import format_bytes, parse_bytes, period, quota_bytes
 from wwan_x1.storage import Store
 
 
@@ -62,6 +62,18 @@ class StoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 quota_bytes(invalid)
         self.assertEqual(quota_bytes("0.5"), 1 << 29)
+
+    def test_decimal_units_and_existing_byte_quotas(self):
+        for text, size in (("2", 2_000_000_000), ("2.5 GB", 2_500_000_000), ("1.5mb", 1_500_000),
+                           ("2.05 KB", 2050), ("1.073741824 GB", 1 << 30)):
+            self.assertEqual(parse_bytes(text), size)
+        self.assertEqual(parse_bytes("0MB", allow_zero=True), 0)
+        for text in ("0", "-1 MB", "1XB", "NaN", "1e100"):
+            with self.assertRaises(ValueError):
+                parse_bytes(text)
+        for size, label in ((999, "999 B"), (1000, "1.00 KB"), (1_000_000, "1.00 MB"),
+                            (1_000_000_000, "1.00 GB"), (1 << 30, "1.07 GB")):
+            self.assertEqual(format_bytes(size), label)
 
     def test_delete_removes_only_selected_plan(self):
         today = date(2024, 2, 1)

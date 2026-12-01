@@ -8,7 +8,7 @@ from gi.repository import GLib
 from .api import request
 from .display import network_fields, plan_text, rate
 from .hardware import set_mode
-from .plans import dates, format_bytes, quota_bytes
+from .plans import dates, format_bytes, parse_bytes, quota_bytes
 from .radio import MODE_LABELS
 
 
@@ -32,7 +32,9 @@ def parser():
     plan = sub.add_parser("plan", help="添加或编辑套餐")
     plan.add_argument("iccid")
     plan.add_argument("--id", type=int, default=0, help="编辑已有套餐编号")
-    plan.add_argument("--gib", required=True)
+    quota = plan.add_mutually_exclusive_group(required=True)
+    quota.add_argument("--quota", "--gb", metavar="SIZE", help="套餐额度，默认 GB，也可输入 500MB 或 250KB")
+    quota.add_argument("--gib", help="以 GiB 输入额度（1 GiB = 2³⁰ 字节）")
     plan.add_argument("--start", required=True)
     plan.add_argument("--end", required=True)
     plan.add_argument("--cycle", choices=("once", "monthly"), default="once")
@@ -94,7 +96,8 @@ def main(argv=None):
             data = request("Rename", a.iccid, a.name)
         elif cmd == "plan":
             dates(a.start, a.end)
-            data = request("SavePlan", a.iccid, a.id, quota_bytes(a.gib), a.start, a.end, a.cycle)
+            quota = quota_bytes(a.gib) if a.gib is not None else parse_bytes(a.quota)
+            data = request("SavePlan", a.iccid, a.id, quota, a.start, a.end, a.cycle)
         elif cmd == "delete-plan":
             data = request("DeletePlan", a.iccid, a.id)
         elif cmd == "mode":

@@ -5,7 +5,7 @@ from gi.repository import Adw, Gtk
 
 from ..api import request
 from ..display import plan_text
-from ..plans import dates, format_bytes, quota_bytes
+from ..plans import dates, format_bytes, parse_bytes
 from .widgets import choices, clear, column, page, row
 
 
@@ -42,7 +42,8 @@ class Cards:
             name = entry("名称", card["name"])
         else:
             today = date.today().isoformat()
-            amount = entry("每周期额度（GiB）", str(Decimal(plan["quota"])/(1 << 30)) if plan else "")
+            amount = entry("每周期额度（GB / MB / KB）",
+                           f"{Decimal(plan['quota']) / 10**9:f} GB" if plan else "")
             start = entry("有效期开始（YYYY-MM-DD）", plan["start"] if plan else today)
             end = entry("有效期结束（含当天）", plan["end"] if plan else "")
             cycle = choices(["不重置", "每月按起始日重置"])
@@ -72,7 +73,7 @@ class Cards:
                 else:
                     dates(start.get_text(), end.get_text())
                     args = ("SavePlan", card["iccid"], plan["id"] if plan else 0,
-                            quota_bytes(amount.get_text()), start.get_text(), end.get_text(),
+                            parse_bytes(amount.get_text()), start.get_text(), end.get_text(),
                             ("once", "monthly")[cycle.get_selected()])
             except ValueError as exc:
                 failed(str(exc))

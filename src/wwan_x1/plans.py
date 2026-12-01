@@ -14,14 +14,27 @@ def dates(start, end):
     return first, last
 
 
-def quota_bytes(gib):
+def parse_bytes(text, *, allow_zero=False):
+    """Read an amount as decimal GB unless it includes an explicit unit."""
+    number = str(text).strip().upper()
+    multiplier = 10**9
+    for unit, factor in (("GIB", 1 << 30), ("GB", 10**9), ("MB", 10**6), ("KB", 1000), ("B", 1)):
+        if number.endswith(unit):
+            number, multiplier = number[:-len(unit)].strip(), factor
+            break
     try:
-        size = Decimal(str(gib)) * (1 << 30)
+        size = Decimal(number) * multiplier
+        if size.is_zero() and allow_zero:
+            return 0
         if size.is_finite() and 1 <= size <= 2**63 - 1:
             return int(size)
     except (ValueError, DecimalException, OverflowError):
         pass
-    raise ValueError("请输入有效的正数额度（GiB）")
+    raise ValueError("请输入有效流量，例如 1.5 GB、500 MB 或 250 KB")
+
+
+def quota_bytes(gib):
+    return parse_bytes(f"{gib} GiB")
 
 
 def period(plan, today):
@@ -45,7 +58,7 @@ def period(plan, today):
 
 
 def format_bytes(value):
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
-        if abs(value) < 1024 or unit == "PiB":
+    for unit in ("B", "KB", "MB", "GB", "TB", "PB", "EB"):
+        if abs(value) < 1000 or unit == "EB":
             return f"{value:.0f} {unit}" if unit == "B" else f"{value:.2f} {unit}"
-        value /= 1024
+        value /= 1000
