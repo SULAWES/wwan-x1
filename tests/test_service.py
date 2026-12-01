@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from gi.repository import GLib
 
-from wwan_x1.hardware import GPP, MODEM, PROPS
+from wwan_x1.hardware import GPP, MM, MODEM, PROPS
 from wwan_x1.meter import Link
 from wwan_x1.service import Collector
 from wwan_x1.storage import Store
@@ -67,3 +67,10 @@ class CollectorBoundaryTests(unittest.TestCase):
         self.counts = (1, 200, 100)
         self.collector.poll(final=True)
         self.assertEqual(self.usage(), 20)
+
+    def test_modem_manager_replacement_clears_backoff(self):
+        self.collector.hardware.signal_attempts["/m"] = 600
+        self.signals["NameOwnerChanged"](None, None, "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                         "NameOwnerChanged", GLib.Variant("(sss)", (MM, ":1.1", ":1.2")))
+        self.assertEqual(self.collector.hardware.signal_attempts, {})
+        self.collector.schedule.assert_called_once()

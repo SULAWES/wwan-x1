@@ -138,15 +138,17 @@ class Hardware:
 
     def enable_measurements(self, path, signal):
         if signal.get("Rate") or signal.get("RssiThreshold") or signal.get("ErrorRateThreshold"):
+            self.signal_attempts.pop(path, None)
             return
-        now = time.monotonic()
-        if now < self.signal_attempts.get(path, 0):
+        if time.monotonic() < self.signal_attempts.get(path, 0):
             return
-        self.signal_attempts[path] = now + 600
         try:
             call(self.bus, MM, path, SIGNAL, "Setup", GLib.Variant("(u)", (15,)))
         except GLib.Error as exc:
+            self.signal_attempts[path] = time.monotonic() + 600
             logging.info("无法启用扩展信号读数：%s", exc.message)
+        else:
+            self.signal_attempts.pop(path, None)
 
 
 def set_mode(path, name):

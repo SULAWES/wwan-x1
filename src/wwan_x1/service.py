@@ -76,6 +76,9 @@ class Collector:
                 path = params.unpack()[0]
             else:
                 path = None  # A new MM owner can reuse object paths.
+                _, previous_owner, _ = params.unpack()
+                if previous_owner:
+                    self.hardware.signal_attempts.clear()
             self.meter.invalidate(path)
             self.schedule()
 

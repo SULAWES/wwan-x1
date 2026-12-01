@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import patch
 
-from wwan_x1.hardware import GPP, MODEM, SIGNAL, describe, set_mode
+from gi.repository import GLib
+
+from wwan_x1.hardware import GPP, MODEM, SIGNAL, Hardware, describe, set_mode
 from wwan_x1.radio import ANY, mode_description, modes, signal_value
 
 
@@ -16,6 +18,22 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(mode_description((ANY, 0)), "自动")
         self.assertEqual(mode_description((ANY, 16)), "自动（优先 5G）")
         self.assertEqual(mode_description((24, 16)), "4G / 5G（优先 5G）")
+
+    def test_signal_backoff_only_after_failure(self):
+        hardware = Hardware(None)
+        with patch("wwan_x1.hardware.call", side_effect=[GLib.Error("failed"), None, None]) as setup, \
+             patch("wwan_x1.hardware.time.monotonic", return_value=100) as clock:
+            hardware.enable_measurements("/m", {})
+            clock.return_value = 699
+            hardware.enable_measurements("/m", {})
+            self.assertEqual(setup.call_count, 1)
+            clock.return_value = 700
+            hardware.enable_measurements("/m", {})
+            self.assertNotIn("/m", hardware.signal_attempts)
+            hardware.enable_measurements("/m", {"Rate": 15})
+            self.assertEqual(setup.call_count, 2)
+            hardware.enable_measurements("/m", {})  # Reporting was disabled again.
+            self.assertEqual(setup.call_count, 3)
 
     def test_mode_call_signature_and_unsupported_rejection(self):
         with patch("wwan_x1.hardware.Gio.bus_get_sync"), patch(
