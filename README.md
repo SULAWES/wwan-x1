@@ -1,0 +1,67 @@
+# wwan-x1
+
+Fedora Workstation / GNOME 上的移动宽带监控器。系统服务按 SIM 的 ICCID 和实际接入运营商的 MCC/MNC 记录本机流量。GTK 桌面和命令行读取同一份 SQLite 统计，关掉窗口后仍继续计量。
+
+## 在 Fedora 上安装
+
+需要 Python 3.10 或更新版本、GTK 4、Libadwaita 1.4 或更新版本，以及发行版提供的 PyGObject。以下命令在仓库根目录执行。
+
+```sh
+sudo dnf install make python3 python3-gobject gtk4 libadwaita polkit ModemManager NetworkManager
+sudo make install
+sudo systemctl daemon-reload
+sudo systemctl enable --now wwan-x1.service
+systemctl --user daemon-reload
+systemctl --user enable --now wwan-x1-notify.timer
+wwan-x1 gui
+```
+
+也可以从 GNOME 应用菜单打开「wwan-x1」。采集服务随系统启动。通知定时器在用户的图形会话中运行。系统数据库位于 `/var/lib/wwan-x1/usage.sqlite3`。活动本地会话通过系统 D-Bus 查询统计及保存套餐，制式请求由发起操作的用户直接提交给 ModemManager，由系统现有的权限策略授权。
+
+## 使用
+
+**概览**展示连接状态、归属与接入运营商、漫游、制式、信号、IP 地址和实时收发速率。设备上报扩展信号时优先展示 5G NR 或 LTE 的 RSRP。仅有历史百分比时会标明「上次读数」。有多个基带时可以选择当前查看的设备。
+
+**流量统计**支持按卡和接入运营商筛选，按日或月显示下载、上传和合计。横条的长度表示该时段总用量，相邻行共用同一比例尺。日期使用本地时区，自定义范围含首尾两天。
+
+**SIM 卡**保留已识别的实体卡及 eSIM Profile，支持改名、配置套餐及查看历史套餐。额度单位为 GiB（1 GiB = 1,073,741,824 字节）。套餐可以一次性生效，或在有效期内按月重置。月底缺少起始日时取该月最后一天，之后继续按原始日期计算。例如 1 月 31 日开始的套餐在 2 月末和 3 月 31 日重置。每张卡的套餐有效期互不重叠。
+
+桌面提醒每五分钟检查一次。周期剩余额度达到 10% 或更少、套餐进入到期前三天或刚刚过期时会提醒。同一用户的同一条提醒会去重。
+
+```sh
+wwan-x1 status
+wwan-x1 cards
+wwan-x1 --json usage --start 2026-01-01 --end 2026-03-31 --group month
+wwan-x1 usage --sim "$ICCID" --operator 46001
+wwan-x1 rename "$ICCID" "旅行卡"
+wwan-x1 plan "$ICCID" --gib 20 --start 2026-01-31 --end 2026-12-31 --cycle monthly
+wwan-x1 alerts
+wwan-x1 mode prefer-5g
+```
+
+将 `ICCID` 设为 `wwan-x1 cards` 显示的卡号。编辑已有套餐时给 `plan` 加上 `--id` 和套餐编号。多基带设备切换制式时，使用 `--modem` 指定 `status` 列出的对象路径。界面和 CLI 使用基带公布的允许制式与首选制式组合。「5G 优先」要求同时允许 4G 和 5G 且明确首选 5G。「自动」要求基带公布覆盖其制式且无首选项的组合。
+
+## 计量口径
+
+采集器每三秒读取已连接数据承载对应的 Linux 接口字节计数器，并监听换卡、承载变化、ModemManager 重启和系统休眠事件。每次只把同一接口实例、SIM、承载及接入网络之间的有效增量写入数据库。运营商代码暂缺时记录为 `unknown`。同一接口的多个承载会合并计数。无法唯一归属的接口会跳过。
+
+服务启动、接口重建、计数器回退或唤醒后的首个样本用于建立基线。在这些边界可能少计一个采样间隔，服务停止期间无法补算。跨本地午夜的正常采样按时间比例分到两天。历史单位为自然日，运营商账单可能采用不同口径。能识别的 eSIM Profile 取决于 ModemManager 暴露的 ICCID，曾经识别的 Profile 会保留在卡列表中。
+
+## 工程结构与验证
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/wwan_x1/hardware.py`、`radio.py` | ModemManager 与 NetworkManager 适配、网络模式及信号 |
+| `src/wwan_x1/meter.py`、`storage.py`、`plans.py` | 接口差分、SQLite 汇总、套餐和账期 |
+| `src/wwan_x1/service.py`、`api.py` | 系统采集进程和 D-Bus 接口 |
+| `src/wwan_x1/ui/`、`cli.py`、`notify.py` | GTK 页面、命令行及桌面提醒 |
+| `data/`、`bin/` | systemd 单元、桌面入口、总线策略及启动脚本 |
+| `tests/` | 模式选择、链路归属、跨日计量、套餐和持久化回归测试 |
+
+```sh
+make test
+PYTHONPATH=src python3 -m wwan_x1 --help
+make install DESTDIR=/tmp/wwan-x1-package
+```
+
+查看采集服务日志可运行 `journalctl -u wwan-x1.service -b`。桌面提醒日志可通过 `journalctl --user -u wwan-x1-notify.service -b` 查看。
