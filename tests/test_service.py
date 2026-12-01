@@ -2,13 +2,13 @@ import unittest
 from dataclasses import replace
 from datetime import date
 from functools import partial
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from gi.repository import GLib
 
 from wwan_x1.hardware import GPP, MM, MODEM, PROPS
 from wwan_x1.meter import Link
-from wwan_x1.service import Collector
+from wwan_x1.service import Collector, main
 from wwan_x1.storage import Store
 
 
@@ -74,3 +74,22 @@ class CollectorBoundaryTests(unittest.TestCase):
                                          "NameOwnerChanged", GLib.Variant("(sss)", (MM, ":1.1", ":1.2")))
         self.assertEqual(self.collector.hardware.signal_attempts, {})
         self.collector.schedule.assert_called_once()
+
+
+class CollectorStartupTests(unittest.TestCase):
+    def test_first_status_when_bus_name_becomes_available(self):
+        first = {}
+        with patch("wwan_x1.service.Gio") as gio, patch("wwan_x1.service.GLib"), \
+             patch("wwan_x1.service.Store", return_value=Store(":memory:")), \
+             patch("wwan_x1.service.Endpoint") as endpoint, \
+             patch("wwan_x1.hardware.Hardware.scan", return_value=([{"path": "/m", "iccid": "A"}], [], [])):
+            def acquire(bus, name, flags, ready, lost):
+                collector = endpoint.call_args.args[0]
+                first.update(collector.status())
+                ready(bus, name)
+                return 1
+
+            gio.bus_own_name_on_connection.side_effect = acquire
+            self.assertEqual(main(), 0)
+        self.assertEqual([m["path"] for m in first["modems"]], ["/m"])
+        self.assertIsNotNone(first["updated"])

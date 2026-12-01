@@ -141,13 +141,14 @@ def main():
     loop = GLib.MainLoop()
     collector = Collector(bus, store)
     endpoint = Endpoint(collector)
+    # Activation can queue Status before the name-acquired callback runs.
+    collector.watch()
+    collector.poll()
     info = Gio.DBusNodeInfo.new_for_xml(api.XML)
     register = getattr(bus, "register_object_with_closures2", bus.register_object)
     register(api.PATH, info.interfaces[0], endpoint.dispatch, None, None)
 
     def ready(*_):
-        collector.watch()
-        collector.schedule()
         GLib.timeout_add_seconds(3, collector.poll)
 
     name_lost = False
