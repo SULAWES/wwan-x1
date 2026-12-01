@@ -1,0 +1,64 @@
+import sqlite3
+import unittest
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from wwan_x1.plans import period, quota_bytes
+from wwan_x1.storage import Store
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "usage.sqlite"
+        self.store = Store(self.path)
+        self.addCleanup(lambda: self.store.db.close())
+        self.store.record([("a", "00101", "Home", "eSIM"), ("b", "00102", "", "SIM")], [
+            ("a", "00101", "2024-01-31", 50, 10), ("a", "00102", "2024-02-01", 15, 25),
+            ("b", "00102", "2024-02-01", 500, 10)])
+
+    def test_filtered_usage_and_reopen(self):
+        self.store.db.close()
+        self.store = Store(self.path)
+        result = self.store.usage("2024-01-01", "2024-02-28", "a", group="month")
+        self.assertEqual((result["rx"], result["tx"], result["total"]), (65, 35, 100))
+        self.assertEqual([r["bucket"] for r in result["rows"]], ["2024-01", "2024-02"])
+        self.assertEqual(self.store.usage("2024-02-01", "2024-02-01", "a", "00102")["total"], 40)
+        self.assertEqual(self.store.usage("2024-02-01", "2024-02-01", "a", "00101")["total"], 0)
+
+    def test_sample_atomicity(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.record([], [("a", "00101", "2024-02-01", 45, 7),
+                                   ("missing", "00101", "2024-02-01", 1, 2)])
+        self.assertEqual(self.store.usage("2024-02-01", "2024-02-01", "a")["total"], 40)
+
+    def test_plans_and_alerts(self):
+        self.store.save_plan("a", 0, 101, "2024-01-31", "2024-03-02", "monthly")
+        self.store.rename("a", "旅行卡")
+        self.store.record([("a", "", "", "")], [])
+        first = next(c for c in self.store.cards(date(2024, 2, 28)) if c["iccid"] == "a")
+        self.assertEqual((first["name"], first["home"], first["current"]["remaining"]), ("旅行卡", "00101", 1))
+        self.assertEqual(first["current"]["period_end"], "2024-02-28")
+        self.assertEqual(len(self.store.alerts(date(2024, 2, 28))), 2)
+        second = next(c for c in self.store.cards(date(2024, 2, 29)) if c["iccid"] == "a")
+        self.assertEqual(second["current"]["remaining"], 101)
+        self.assertEqual(second["current"]["period_end"], "2024-03-02")
+        self.assertIn("已到期", self.store.alerts(date(2024, 3, 3))[0]["title"])
+        self.assertEqual(self.store.alerts(date(2024, 3, 10)), [])
+        with self.assertRaises(ValueError):
+            self.store.save_plan("a", 0, 20, "2024-03-01", "2024-03-30", "once")
+        self.store.save_plan("a", 1, 102, "2024-01-31", "2024-03-01", "monthly")
+        self.store.save_plan("a", 0, 200, "2024-03-02", "2024-04-01", "once")
+        cards = self.store.cards(date(2024, 3, 2))
+        self.assertEqual(len(next(c for c in cards if c["iccid"] == "a")["plans"]), 2)
+
+    def test_calendar_anchor_and_invalid_amounts(self):
+        plan = dict(start="2023-12-31", end="2025-12-31", cycle="monthly")
+        self.assertEqual(period(plan, date(2024, 3, 30)), (date(2024, 2, 29), date(2024, 3, 30)))
+        self.assertEqual(period(plan, date(2024, 3, 31))[0], date(2024, 3, 31))
+        for invalid in ("NaN", "Infinity", "-1", "10000000000000000000"):
+            with self.assertRaises(ValueError):
+                quota_bytes(invalid)
+        self.assertEqual(quota_bytes("0.5"), 1 << 29)
