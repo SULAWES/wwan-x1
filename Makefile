@@ -4,7 +4,7 @@ PYTHON_LIB := $(shell $(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("
 PACKAGE := $(DESTDIR)$(PYTHON_LIB)/wwan_x1
 SHARE := $(DESTDIR)/usr/share
 
-.PHONY: install test
+.PHONY: install uninstall test
 install:
 	install -d $(PACKAGE)/ui
 	install -m 644 src/wwan_x1/*.py $(PACKAGE)/
@@ -17,6 +17,24 @@ install:
 	install -Dm 644 data/dbus/org.wwan.X1.Collector1.conf $(SHARE)/dbus-1/system.d/org.wwan.X1.Collector1.conf
 	install -Dm 644 data/polkit/org.wwan.x1.policy $(SHARE)/polkit-1/actions/org.wwan.x1.policy
 	install -Dm 644 data/applications/org.wwan.X1.desktop $(SHARE)/applications/org.wwan.X1.desktop
+
+uninstall:
+ifeq ($(strip $(DESTDIR)),)
+	@if test -n "$$SUDO_USER" && test -S "/run/user/$$SUDO_UID/bus" && test -f /usr/lib/systemd/user/wwan-x1-notify.timer; then \
+		systemctl --user --machine="$$SUDO_USER@.host" disable --now wwan-x1-notify.timer && \
+		systemctl --user --machine="$$SUDO_USER@.host" stop wwan-x1-notify.service; \
+	fi
+	@if test -f /usr/lib/systemd/system/wwan-x1.service; then systemctl disable --now wwan-x1.service; fi
+endif
+	$(RM) $(DESTDIR)/usr/bin/wwan-x1 $(DESTDIR)/usr/lib/systemd/system/wwan-x1.service
+	$(RM) $(DESTDIR)/usr/lib/systemd/user/wwan-x1-notify.service $(DESTDIR)/usr/lib/systemd/user/wwan-x1-notify.timer
+	$(RM) $(SHARE)/dbus-1/system-services/org.wwan.X1.Collector1.service $(SHARE)/dbus-1/system.d/org.wwan.X1.Collector1.conf
+	$(RM) $(SHARE)/polkit-1/actions/org.wwan.x1.policy $(SHARE)/applications/org.wwan.X1.desktop
+	$(RM) -r "$(PACKAGE)"
+ifeq ($(strip $(DESTDIR)),)
+	systemctl daemon-reload
+	@if test -n "$$SUDO_USER" && test -S "/run/user/$$SUDO_UID/bus"; then systemctl --user --machine="$$SUDO_USER@.host" daemon-reload; fi
+endif
 
 test:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
