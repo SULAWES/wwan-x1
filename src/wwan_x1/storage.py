@@ -22,12 +22,23 @@ class Store:
                 PRIMARY KEY (iccid, operator, day)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS usage_day ON usage(day);
-            CREATE TABLE IF NOT EXISTS plans (
-                id INTEGER PRIMARY KEY, iccid TEXT NOT NULL REFERENCES sims,
+        """)
+        # A delayed delete or edit must never target a new plan that reused an ID.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            table = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='plans'").fetchone()
+            migrate = table is not None and "AUTOINCREMENT" not in table["sql"].upper()
+            if migrate:
+                self.db.execute("ALTER TABLE plans RENAME TO plans_legacy")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, iccid TEXT NOT NULL REFERENCES sims,
                 quota INTEGER NOT NULL CHECK(quota > 0),
                 start TEXT NOT NULL, end TEXT NOT NULL, cycle TEXT NOT NULL
-            );
-        """)
+            )""")
+            if migrate:
+                self.db.execute("""INSERT INTO plans(id, iccid, quota, start, end, cycle)
+                                   SELECT id, iccid, quota, start, end, cycle FROM plans_legacy""")
+                self.db.execute("DROP TABLE plans_legacy")
 
     def record(self, cards, deltas):
         with self.db:
@@ -75,6 +86,13 @@ class Store:
             elif not self.db.execute("""
                 UPDATE plans SET quota=?,start=?,end=?,cycle=? WHERE iccid=? AND id=?
             """, (quota, start, end, cycle, iccid, plan_id)).rowcount:
+                raise ValueError("未找到该套餐")
+
+    def delete_plan(self, iccid, plan_id):
+        self.require_card(iccid)
+        with self.db:
+            deleted = self.db.execute("DELETE FROM plans WHERE iccid=? AND id=?", (iccid, plan_id))
+            if not deleted.rowcount:
                 raise ValueError("未找到该套餐")
 
     def usage(self, start, end, iccid="", operator="", group="day"):

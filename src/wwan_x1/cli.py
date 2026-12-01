@@ -36,6 +36,9 @@ def parser():
     plan.add_argument("--start", required=True)
     plan.add_argument("--end", required=True)
     plan.add_argument("--cycle", choices=("once", "monthly"), default="once")
+    delete = sub.add_parser("delete-plan", help="删除指定 SIM 的套餐配置")
+    delete.add_argument("iccid")
+    delete.add_argument("--id", type=int, required=True, help="要删除的套餐编号")
     mode = sub.add_parser("mode", help="设置基带网络模式")
     mode.add_argument("mode", choices=MODE_LABELS)
     mode.add_argument("--modem", help="基带 D-Bus 对象路径（多基带时必填）")
@@ -72,6 +75,8 @@ def render(cmd, data):
         return "\n".join(lines)
     if cmd == "alerts":
         return "\n".join(a["title"] + " · " + a["body"] for a in data) or "暂无提醒"
+    if cmd == "delete-plan":
+        return "已删除套餐"
     return "已保存"
 
 
@@ -90,6 +95,8 @@ def main(argv=None):
         elif cmd == "plan":
             dates(a.start, a.end)
             data = request("SavePlan", a.iccid, a.id, quota_bytes(a.gib), a.start, a.end, a.cycle)
+        elif cmd == "delete-plan":
+            data = request("DeletePlan", a.iccid, a.id)
         elif cmd == "mode":
             paths = [m["path"] for m in request("Status")["modems"]]
             path = a.modem or (paths[0] if len(paths) == 1 else None)

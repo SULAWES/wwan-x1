@@ -104,12 +104,13 @@ class Endpoint:
         self.authority = Polkit.Authority.get_sync(None)
         store = collector.store
         self.handlers = {"Status": collector.status, "Cards": store.cards, "Usage": store.usage,
-                         "Rename": store.rename, "SavePlan": store.save_plan, "Alerts": store.alerts}
+                         "Rename": store.rename, "SavePlan": store.save_plan,
+                         "DeletePlan": store.delete_plan, "Alerts": store.alerts}
 
     def dispatch(self, bus, sender, path, interface, method, params, invocation):
         try:
             subject = Polkit.SystemBusName.new(sender)
-            action = "configure" if method in ("Rename", "SavePlan") else "read"
+            action = "configure" if method in ("Rename", "SavePlan", "DeletePlan") else "read"
             result = self.authority.check_authorization_sync(
                 subject, "org.wwan.x1."+action, None, Polkit.CheckAuthorizationFlags.NONE, None)
             if not result.get_is_authorized():

@@ -62,3 +62,47 @@ class StoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 quota_bytes(invalid)
         self.assertEqual(quota_bytes("0.5"), 1 << 29)
+
+    def test_delete_removes_only_selected_plan(self):
+        today = date(2024, 2, 1)
+        self.store.rename("a", "旅行卡")
+        self.store.save_plan("a", 0, 100, "2024-01-01", "2024-01-31", "once")
+        self.store.save_plan("a", 0, 20, "2024-02-01", "2024-02-02", "once")
+        self.store.save_plan("b", 0, 500, "2024-02-01", "2024-02-29", "monthly")
+        before = {c["iccid"]: c for c in self.store.cards(today)}
+        target = before["a"]["current"]["id"]
+        usage = self.store.db.execute("SELECT * FROM usage ORDER BY iccid,operator,day").fetchall()
+
+        with self.assertRaisesRegex(ValueError, "未找到该套餐"):
+            self.store.delete_plan("b", target)
+        self.store.delete_plan("a", target)
+        with self.assertRaisesRegex(ValueError, "未找到该套餐"):
+            self.store.delete_plan("a", target)
+
+        self.store.db.close()
+        self.store = Store(self.path)
+        expected = dict(before["a"], current=None,
+                        plans=[p for p in before["a"]["plans"] if p["id"] != target])
+        after = {c["iccid"]: c for c in self.store.cards(today)}
+        self.assertEqual(after, {"a": expected, "b": before["b"]})
+        self.assertEqual(self.store.db.execute("SELECT * FROM usage ORDER BY iccid,operator,day").fetchall(), usage)
+        self.assertFalse(any(a["key"].startswith(f"{target}/") for a in self.store.alerts(today)))
+
+    def test_delete_with_existing_database_and_stale_id(self):
+        self.store.db.executescript("""
+            DROP TABLE plans;
+            CREATE TABLE plans (
+                id INTEGER PRIMARY KEY, iccid TEXT NOT NULL REFERENCES sims,
+                quota INTEGER NOT NULL CHECK(quota > 0),
+                start TEXT NOT NULL, end TEXT NOT NULL, cycle TEXT NOT NULL);
+            INSERT INTO plans VALUES(42, 'a', 100, '2024-02-01', '2024-02-29', 'once');
+        """)
+        before = self.store.cards(date(2024, 2, 1))
+        self.store.db.close()
+        self.store = Store(self.path)
+        self.assertEqual(self.store.cards(date(2024, 2, 1)), before)
+        self.store.delete_plan("a", 42)
+        self.store.save_plan("a", 0, 100, "2024-02-01", "2024-02-29", "once")
+        with self.assertRaisesRegex(ValueError, "未找到该套餐"):
+            self.store.delete_plan("a", 42)
+        self.assertGreater(self.store.cards(date(2024, 2, 1))[0]["current"]["id"], 42)

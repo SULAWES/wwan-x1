@@ -83,6 +83,25 @@ class Cards:
         save.connect("clicked", submit)
         dialog.present()
 
+    def confirm_delete(self, card, plan):
+        label = card["name"] or card["iccid"]
+        dialog = Adw.MessageDialog.new(
+            self.win, f"删除套餐 #{plan['id']}？",
+            f"{label} · {plan['start']} — {plan['end']}\n删除后仍可查询这段时间的流量。")
+        dialog.add_response("cancel", "取消")
+        dialog.add_response("delete", "删除套餐")
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def respond(_, response):
+            if response == "delete":
+                self.win.submit(lambda: request("DeletePlan", card["iccid"], plan["id"]),
+                                lambda _: self.win.reload_cards(), on_success="已删除套餐")
+
+        dialog.connect("response", respond)
+        dialog.present()
+
     def update(self, cards):
         clear(self.body)
         if not cards:
@@ -103,6 +122,7 @@ class Cards:
                 item = row(group, f"{p['start']} — {p['end']}")
                 item.set_subtitle(f"#{p['id']} · {format_bytes(p['quota'])} · {cycle}")
                 self.button(item, "编辑套餐", lambda c=card, plan=p: self.edit(c, "plan", plan))
+                self.button(item, "删除", lambda c=card, plan=p: self.confirm_delete(c, plan))
 
     @staticmethod
     def button(item, label, callback):
