@@ -20,11 +20,17 @@ install:
 
 uninstall:
 ifeq ($(strip $(DESTDIR)),)
-	@if test -n "$$SUDO_USER" && test -S "/run/user/$$SUDO_UID/bus" && test -f /usr/lib/systemd/user/wwan-x1-notify.timer; then \
-		systemctl --user --machine="$$SUDO_USER@.host" disable --now wwan-x1-notify.timer && \
-		systemctl --user --machine="$$SUDO_USER@.host" stop wwan-x1-notify.service; \
-	fi
-	@if test -f /usr/lib/systemd/system/wwan-x1.service; then systemctl disable --now wwan-x1.service; fi
+	# systemctl stop returns 5 for a missing unit. Other stop errors abort uninstall.
+	@set -e; \
+	stop_unit() { unit=$$1; shift; systemctl "$$@" stop "$$unit" || test "$$?" -eq 5; }; \
+	if test -n "$$SUDO_USER" && test -S "/run/user/$$SUDO_UID/bus"; then \
+		set -- --user --machine="$$SUDO_USER@.host"; \
+		stop_unit wwan-x1-notify.timer "$$@"; \
+		stop_unit wwan-x1-notify.service "$$@"; \
+		if test -f /usr/lib/systemd/user/wwan-x1-notify.timer; then systemctl "$$@" disable wwan-x1-notify.timer; fi; \
+	fi; \
+	stop_unit wwan-x1.service; \
+	if test -f /usr/lib/systemd/system/wwan-x1.service; then systemctl disable wwan-x1.service; fi
 endif
 	$(RM) $(DESTDIR)/usr/bin/wwan-x1 $(DESTDIR)/usr/lib/systemd/system/wwan-x1.service
 	$(RM) $(DESTDIR)/usr/lib/systemd/user/wwan-x1-notify.service $(DESTDIR)/usr/lib/systemd/user/wwan-x1-notify.timer
