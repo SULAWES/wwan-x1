@@ -52,7 +52,10 @@ def technology(mask):
 def mode_description(pair):
     allowed, preferred = pair
     labels = {1: "CS", 2: "2G", 4: "3G", 8: "4G", 16: "5G"}
-    allowed_text = " / ".join(v for k, v in labels.items() if allowed & k)
+    if allowed == ANY:
+        allowed_text = MODE_LABELS["auto"]
+    else:
+        allowed_text = " / ".join(v for k, v in labels.items() if allowed & k)
     if not allowed_text:
         return "未知"
     return f"{allowed_text}（优先 {labels[preferred]}）" if preferred in labels else allowed_text

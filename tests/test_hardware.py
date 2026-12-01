@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from wwan_x1.hardware import GPP, MODEM, SIGNAL, describe, set_mode
-from wwan_x1.radio import modes, signal_value
+from wwan_x1.radio import ANY, mode_description, modes, signal_value
 
 
 class HardwareTests(unittest.TestCase):
@@ -11,6 +11,11 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(choices, {"auto": (28, 0), "prefer-5g": (24, 16), "4g-only": (8, 0)})
         self.assertEqual(modes([(16, 0), (24, 0)]), {"auto": (24, 0)})
         self.assertEqual(modes([(16, 0)]), {})
+
+    def test_any_mode_description(self):
+        self.assertEqual(mode_description((ANY, 0)), "自动")
+        self.assertEqual(mode_description((ANY, 16)), "自动（优先 5G）")
+        self.assertEqual(mode_description((24, 16)), "4G / 5G（优先 5G）")
 
     def test_mode_call_signature_and_unsupported_rejection(self):
         with patch("wwan_x1.hardware.Gio.bus_get_sync"), patch(
