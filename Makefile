@@ -33,6 +33,7 @@ endif
 	$(RM) -r "$(PACKAGE)"
 ifeq ($(strip $(DESTDIR)),)
 	systemctl daemon-reload
+	systemctl reload dbus.service
 	@if test -n "$$SUDO_USER" && test -S "/run/user/$$SUDO_UID/bus"; then systemctl --user --machine="$$SUDO_USER@.host" daemon-reload; fi
 endif
 

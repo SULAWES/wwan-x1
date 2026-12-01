@@ -10,6 +10,7 @@ Fedora Workstation / GNOME 上的移动宽带监控器。系统服务按 SIM 的
 sudo dnf install make python3 python3-gobject gtk4 libadwaita polkit ModemManager NetworkManager
 sudo make install
 sudo systemctl daemon-reload
+sudo systemctl reload dbus.service
 sudo systemctl enable --now wwan-x1.service
 systemctl --user daemon-reload
 systemctl --user enable --now wwan-x1-notify.timer
@@ -20,7 +21,7 @@ wwan-x1 gui
 
 ## 卸载
 
-关闭应用窗口，在仓库根目录运行 `sudo make uninstall`。它会停止并禁用采集服务，清理程序、桌面入口和服务配置，并在发起 sudo 的用户会话在线时关闭其提醒定时器。其他曾启用提醒的用户可在卸载前运行 `systemctl --user disable --now wwan-x1-notify.timer`。卸载保留 `/var/lib/wwan-x1/usage.sqlite3` 和用户提醒状态，重新安装后可以继续查看历史流量和套餐。`DESTDIR` 卸载只作用于指定的暂存目录。
+关闭应用窗口，在仓库根目录运行 `sudo make uninstall`。它会停止并禁用采集服务，清理程序、桌面入口和服务配置，并在发起 sudo 的用户会话在线时关闭其提醒定时器。删除总线权限配置后，卸载流程会重新加载 D-Bus 配置。其他曾启用提醒的用户可在卸载前运行 `systemctl --user disable --now wwan-x1-notify.timer`。卸载保留 `/var/lib/wwan-x1/usage.sqlite3` 和用户提醒状态，重新安装后可以继续查看历史流量和套餐。`DESTDIR` 卸载只作用于指定的暂存目录。
 
 ## 使用
 
