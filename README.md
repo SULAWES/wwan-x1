@@ -37,9 +37,14 @@ wwan-x1 gui
 
 在「SIM 卡」页面点击套餐旁的「删除」，核对套餐编号和有效期后确认。命令行可用 `wwan-x1 cards` 查看编号，再运行 `wwan-x1 delete-plan "$ICCID" --id 套餐编号`。删除只移除选中的套餐配置，流量记录、SIM 卡资料及其他套餐均保留。
 
+卡片标题旁的菜单可归档已移出的 SIM 卡。归档后，卡片从默认列表隐藏，套餐提醒暂停，历史流量仍可按卡查询。勾选「仅查看已归档的 SIM 卡」即可查看套餐并手动恢复。采集器在任一卡槽重新识别到同一 ICCID 时也会自动恢复。
+
 ```sh
 wwan-x1 status
 wwan-x1 cards
+wwan-x1 cards --archived
+wwan-x1 archive-card "$ICCID"
+wwan-x1 restore-card "$ICCID"
 wwan-x1 --json usage --start 2026-01-01 --end 2026-03-31 --group month
 wwan-x1 usage --sim "$ICCID" --operator 46001
 wwan-x1 rename "$ICCID" "旅行卡"

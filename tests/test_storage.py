@@ -34,6 +34,33 @@ class StoreTests(unittest.TestCase):
                                    ("missing", "00101", "2024-02-01", 1, 2)])
         self.assertEqual(self.store.usage("2024-02-01", "2024-02-01", "a")["total"], 40)
 
+    def test_archive_migration_alerts_and_rediscovery(self):
+        today = date(2024, 2, 1)
+        self.store.rename("a", "旅行卡")
+        self.store.save_plan("a", 0, 100, "2024-01-01", "2024-02-02", "once")
+        self.store.calibrate_plan("a", 1, 99, today=today)
+        before = self.store.cards(today)
+        usage = self.store.usage("2024-01-01", "2024-02-02")
+        alerts = self.store.alerts(today)
+        self.assertEqual(len(alerts), 2)
+        self.store.db.execute("ALTER TABLE sims DROP COLUMN archived")
+        self.store.db.close()
+        self.store = Store(self.path)
+        self.assertEqual(self.store.cards(today), before)
+
+        self.store.set_archived("a", True)
+        self.store.db.close()
+        self.store = Store(self.path)
+        self.assertEqual([c["iccid"] for c in self.store.cards(today, include_archived=False)], ["b"])
+        self.assertEqual(self.store.alerts(today), [])
+        self.assertEqual(self.store.usage("2024-01-01", "2024-02-02"), usage)
+        self.store.set_archived("a", False)
+        self.assertEqual(self.store.cards(today), before)
+        self.store.set_archived("a", True)
+        self.store.record([("a", "", "", "")], [])  # Unchanged ICCID alone restores the card.
+        self.assertEqual(self.store.cards(today), before)
+        self.assertEqual(self.store.alerts(today), alerts)
+
     def test_plans_and_alerts(self):
         self.store.save_plan("a", 0, 101, "2024-01-31", "2024-03-02", "monthly")
         self.store.rename("a", "旅行卡")

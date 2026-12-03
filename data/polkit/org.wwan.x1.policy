@@ -9,8 +9,8 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
   </action>
   <action id="org.wwan.x1.configure">
-    <description>Configure local SIM names and mobile plans</description>
-    <message>A local session is required to configure mobile plans</message>
+    <description>Manage local SIM records and mobile plans</description>
+    <message>A local session is required to manage SIM records and mobile plans</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
   </action>
 </policyconfig>

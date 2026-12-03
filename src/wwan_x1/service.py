@@ -23,6 +23,7 @@ class Collector:
         self.hardware = Hardware(bus)
         self.meter = Meter()
         self.views = []
+        self.recognized = set()
         self.error = ""
         self.updated = None
         self.sleeping = False
@@ -33,6 +34,7 @@ class Collector:
             return True
         try:
             views, cards, links = self.hardware.scan(enable_signal=not final)
+            self.recognized = {card[0] for card in cards}
             wall = time.time()
             rates, deltas = self.meter.sample(links, time.clock_gettime(time.CLOCK_BOOTTIME), wall)
             self.store.record(cards, deltas)
@@ -101,19 +103,42 @@ class Collector:
                   "/org/freedesktop/login1", None, sleep_changed)
 
     def status(self):
-        cards = {c["iccid"]: c for c in self.store.cards()}
+        cards = {c["iccid"]: c for c in self.store.cards(include_archived=False)}
         items = []
         for view in self.views:
             card = cards.get(view["iccid"], {})
             items.append(dict(view, name=card.get("name", ""), plan=card.get("current")))
         return dict(modems=items, error=self.error, updated=self.updated)
 
+    def cards(self):
+        cards = self.store.cards()
+        for card in cards:
+            card["recognized"] = card["iccid"] in self.recognized
+        return cards
+
+    def require_detached(self, iccid):
+        if self.sleeping:
+            raise ValueError("休眠期间无法确认 SIM 卡状态，请在唤醒后重试")
+        # A card may have been inserted since the last sample or while a dialog was open.
+        try:
+            sims = self.hardware.sim_objects(self.hardware.managed_objects(), require_complete=True)
+        except GLib.Error as exc:
+            raise ValueError("无法确认 SIM 卡状态，请稍后重试") from exc
+        if iccid in self.recognized or any(sim["SimIdentifier"] == iccid for sim in sims.values()):
+            raise ValueError("采集器仍识别到这张 SIM 卡，无法归档或删除本地记录")
+
+    def archive_card(self, iccid):
+        self.require_detached(iccid)
+        self.store.set_archived(iccid, True)
+
 
 class Endpoint:
     def __init__(self, collector):
         self.authority = Polkit.Authority.get_sync(None)
         store = collector.store
-        self.handlers = {"Status": collector.status, "Cards": store.cards, "Usage": store.usage,
+        self.handlers = {"Status": collector.status, "Cards": collector.cards, "Usage": store.usage,
+                         "ArchiveCard": collector.archive_card,
+                         "RestoreCard": lambda iccid: store.set_archived(iccid, False),
                          "Rename": store.rename, "SavePlan": store.save_plan,
                          "DeletePlan": store.delete_plan, "CalibratePlan": store.calibrate_plan,
                          "Alerts": store.alerts}
@@ -121,7 +146,7 @@ class Endpoint:
     def dispatch(self, bus, sender, path, interface, method, params, invocation):
         try:
             subject = Polkit.SystemBusName.new(sender)
-            action = "configure" if method in ("Rename", "SavePlan", "DeletePlan", "CalibratePlan") else "read"
+            action = "read" if method in ("Status", "Cards", "Usage", "Alerts") else "configure"
             result = self.authority.check_authorization_sync(
                 subject, "org.wwan.x1."+action, None, Polkit.CheckAuthorizationFlags.NONE, None)
             if not result.get_is_authorized():

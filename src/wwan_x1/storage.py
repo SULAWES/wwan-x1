@@ -14,7 +14,8 @@ class Store:
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS sims (
                 iccid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '',
-                home TEXT NOT NULL, provider TEXT NOT NULL, kind TEXT NOT NULL
+                home TEXT NOT NULL, provider TEXT NOT NULL, kind TEXT NOT NULL,
+                archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
             );
             CREATE TABLE IF NOT EXISTS usage (
                 iccid TEXT NOT NULL REFERENCES sims, operator TEXT NOT NULL,
@@ -23,9 +24,12 @@ class Store:
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS usage_day ON usage(day);
         """)
-        # A delayed delete or edit must never target a new plan that reused an ID.
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            if "archived" not in {row["name"] for row in self.db.execute("PRAGMA table_info(sims)")}:
+                self.db.execute("""ALTER TABLE sims ADD COLUMN archived INTEGER NOT NULL
+                                   DEFAULT 0 CHECK(archived IN (0,1))""")
+            # A delayed delete or edit must never target a new plan that reused an ID.
             table = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='plans'").fetchone()
             migrate = table is not None and "AUTOINCREMENT" not in table["sql"].upper()
             if migrate:
@@ -51,8 +55,8 @@ class Store:
                 ON CONFLICT(iccid) DO UPDATE SET
                     home=coalesce(nullif(excluded.home,''),sims.home),
                     provider=coalesce(nullif(excluded.provider,''),sims.provider),
-                    kind=coalesce(nullif(excluded.kind,''),sims.kind)
-                WHERE (excluded.home != '' AND sims.home != excluded.home)
+                    kind=coalesce(nullif(excluded.kind,''),sims.kind), archived=0
+                WHERE sims.archived=1 OR (excluded.home != '' AND sims.home != excluded.home)
                    OR (excluded.provider != '' AND sims.provider != excluded.provider)
                    OR (excluded.kind != '' AND sims.kind != excluded.kind)
             """, cards)
@@ -72,6 +76,11 @@ class Store:
             raise ValueError("名称最多 100 个字符")
         with self.db:
             self.db.execute("UPDATE sims SET name=? WHERE iccid=?", (name.strip(), iccid))
+
+    def set_archived(self, iccid, archived):
+        with self.db:
+            if not self.db.execute("UPDATE sims SET archived=? WHERE iccid=?", (archived, iccid)).rowcount:
+                raise ValueError("未知的 ICCID")
 
     def save_plan(self, iccid, plan_id, quota, start, end, cycle):
         self.require_card(iccid)
@@ -143,11 +152,12 @@ class Store:
         rx, tx = sum(r["rx"] for r in rows), sum(r["tx"] for r in rows)
         return dict(rows=rows, rx=rx, tx=tx, total=rx+tx)
 
-    def cards(self, today=None):
+    def cards(self, today=None, *, include_archived=True):
         today = today or date.today()
         result = []
-        for row in self.db.execute("SELECT * FROM sims ORDER BY name,iccid"):
+        for row in self.db.execute("SELECT * FROM sims WHERE archived=0 OR ? ORDER BY name,iccid", (include_archived,)):
             card = dict(row)
+            card["archived"] = bool(card["archived"])
             iccid = card["iccid"]
             card["operators"] = [r[0] for r in self.db.execute(
                 "SELECT DISTINCT operator FROM usage WHERE iccid=? ORDER BY operator", (iccid,))]
@@ -172,7 +182,7 @@ class Store:
     def alerts(self, today=None):
         today = today or date.today()
         alerts = []
-        for card in self.cards(today):
+        for card in self.cards(today, include_archived=False):
             label = card["name"] or f"SIM ····{card['iccid'][-4:]}"
             p = card["current"]
             if p and p["remaining"] * 10 <= p["quota"]:

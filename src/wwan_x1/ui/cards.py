@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gio, Gtk
 
 from ..api import request
 from ..display import plan_text
@@ -12,8 +12,14 @@ from .widgets import choices, clear, column, page, row
 class Cards:
     def __init__(self, win):
         self.win = win
+        self.records = []
+        content = column(12)
+        self.archived = Gtk.CheckButton(label="仅查看已归档的 SIM 卡")
+        self.archived.connect("toggled", lambda *_: self.show_cards())
+        content.append(self.archived)
         self.body = column(18)
-        self.widget = page(self.body)
+        content.append(self.body)
+        self.widget = page(content)
 
     def edit(self, card, kind, plan=None):
         name_only = kind == "name"
@@ -111,14 +117,52 @@ class Cards:
         dialog.connect("response", respond)
         dialog.present()
 
-    def update(self, cards):
+    def card_menu(self, card):
+        iccid = card["iccid"]
+        menu = Gio.Menu()
+        actions = Gio.SimpleActionGroup()
+        button = Gtk.MenuButton(icon_name="view-more-symbolic", menu_model=menu, tooltip_text="管理 SIM 卡")
+        button.add_css_class("flat")
+        button.insert_action_group("card", actions)
+
+        def add(name, label, enabled, callback):
+            action = Gio.SimpleAction.new(name, None)
+            action.set_enabled(enabled)
+            action.connect("activate", lambda *_: callback())
+            actions.add_action(action)
+            menu.append(label, "card." + name)
+
+        def change(method, message):
+            self.win.submit(lambda: request(method, iccid), lambda _: self.win.reload_cards(), on_success=message)
+
+        if card["archived"]:
+            add("restore", "恢复 SIM 卡", True, lambda: change("RestoreCard", "已恢复 SIM 卡"))
+        else:
+            add("archive", "归档 SIM 卡", not card["recognized"], lambda: change("ArchiveCard", "已归档 SIM 卡"))
+        return button
+
+    def update(self, cards, *, presence_only=False):
+        # Leave an open menu in place when only the current plan's byte count changes.
+        if presence_only:
+            def presence(records):
+                return [(c["iccid"], c["archived"], c["recognized"]) for c in records]
+            if presence(cards) == presence(self.records):
+                return
+        self.records = cards
+        self.show_cards()
+
+    def show_cards(self):
         clear(self.body)
+        archived = self.archived.get_active()
+        cards = [card for card in self.records if card["archived"] == archived]
         if not cards:
-            self.body.append(Adw.StatusPage(icon_name="auth-sim-symbolic", title="暂无已识别的 SIM 卡"))
+            title = "暂无已归档的 SIM 卡" if archived else "暂无未归档的 SIM 卡"
+            self.body.append(Adw.StatusPage(icon_name="auth-sim-symbolic", title=title))
         for card in cards:
+            details = (card["kind"], card["iccid"], card["home"], "采集器已识别" if card["recognized"] else "")
             group = Adw.PreferencesGroup(title=card["name"] or card["provider"] or "SIM",
-                                         description=" · ".join(filter(None, (card["kind"], card["iccid"],
-                                                                              card["home"]))))
+                                         description=" · ".join(filter(None, details)))
+            group.set_header_suffix(self.card_menu(card))
             self.body.append(group)
             name = row(group, "自定义名称")
             name.set_subtitle(card["name"] or "尚未设置")

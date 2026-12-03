@@ -16,9 +16,12 @@ def parser():
     p = argparse.ArgumentParser(prog="wwan-x1", description="移动宽带状态与本机流量统计")
     p.add_argument("--json", action="store_true", help="输出 JSON")
     sub = p.add_subparsers(dest="command")
-    for cmd, help_text in (("gui", "打开图形界面"), ("status", "当前网络状态"),
-                           ("cards", "SIM 卡及套餐历史"), ("alerts", "当前套餐提醒")):
+    for cmd, help_text in (("gui", "打开图形界面"), ("status", "当前网络状态"), ("alerts", "当前套餐提醒")):
         sub.add_parser(cmd, help=help_text)
+    cards = sub.add_parser("cards", help="SIM 卡及套餐历史")
+    cards.add_argument("--archived", action="store_true", help="仅列出已归档的 SIM 卡")
+    for cmd, help_text in (("archive-card", "归档 SIM 卡"), ("restore-card", "恢复已归档的 SIM 卡")):
+        sub.add_parser(cmd, help=help_text).add_argument("iccid")
     usage = sub.add_parser("usage", help="查询流量（默认本月）")
     today = date.today()
     usage.add_argument("--start", default=today.replace(day=1).isoformat())
@@ -85,6 +88,10 @@ def render(cmd, data):
         return "已删除套餐"
     if cmd == "calibrate-plan":
         return "已校准本周期用量"
+    if cmd == "archive-card":
+        return "已归档 SIM 卡"
+    if cmd == "restore-card":
+        return "已恢复 SIM 卡"
     return "已保存"
 
 
@@ -98,6 +105,13 @@ def main(argv=None):
         if cmd == "usage":
             dates(a.start, a.end)
             data = request("Usage", a.start, a.end, a.sim, a.operator, a.group)
+        elif cmd == "cards":
+            data = [card for card in request("Cards") if card.get("archived", False) == a.archived]
+            if a.archived and not data and not a.json:
+                print("暂无已归档的 SIM 卡")
+                return 0
+        elif cmd in ("archive-card", "restore-card"):
+            data = request("ArchiveCard" if cmd == "archive-card" else "RestoreCard", a.iccid)
         elif cmd == "rename":
             data = request("Rename", a.iccid, a.name)
         elif cmd == "plan":

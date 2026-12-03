@@ -17,6 +17,7 @@ class Window(Adw.ApplicationWindow):
         self.worker = ThreadPoolExecutor(max_workers=2, thread_name_prefix="wwan-ui")
         self.alive = True
         self.polling = False
+        self.cards_request = None
         self.stack = Adw.ViewStack()
         self.overview, self.usage, self.cards = Overview(self), Usage(self), Cards(self)
         for name, title, icon, view in (("overview", "概览", "network-cellular-symbolic", self.overview),
@@ -64,14 +65,27 @@ class Window(Adw.ApplicationWindow):
 
         future.add_done_callback(lambda f: GLib.idle_add(finish, f))
 
-    def reload_cards(self):
-        def received(cards):
-            self.cards.update(cards)
-            self.usage.set_cards(cards)
-            if self.stack.get_visible_child_name() == "usage":
-                self.usage.load()
+    def reload_cards(self, *, presence_only=False):
+        if presence_only and self.cards_request is not None:
+            return
+        pending = self.cards_request = object()
 
-        self.submit(lambda: request("Cards"), received)
+        def received(cards):
+            if pending is self.cards_request:
+                self.cards_request = None
+                self.cards.update(cards, presence_only=presence_only)
+                if not presence_only:
+                    self.usage.set_cards(cards)
+                    if self.stack.get_visible_child_name() == "usage":
+                        self.usage.load()
+
+        def failed(message):
+            if pending is self.cards_request:
+                self.cards_request = None
+                if not presence_only:
+                    self.message(message)
+
+        self.submit(lambda: request("Cards"), received, on_error=failed)
 
     def refresh(self):
         if self.stack.get_visible_child_name() == "overview":
@@ -80,7 +94,10 @@ class Window(Adw.ApplicationWindow):
             self.reload_cards()
 
     def tick(self):
-        if self.stack.get_visible_child_name() == "overview" and not self.polling:
+        visible = self.stack.get_visible_child_name()
+        if visible == "cards":
+            self.reload_cards(presence_only=True)
+        elif visible == "overview" and not self.polling:
             self.polling = True
 
             def received(data):

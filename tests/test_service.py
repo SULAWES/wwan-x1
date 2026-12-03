@@ -6,9 +6,10 @@ from unittest.mock import Mock, patch
 
 from gi.repository import GLib
 
-from wwan_x1.hardware import GPP, MM, MODEM, PROPS
+from wwan_x1 import api
+from wwan_x1.hardware import GPP, MM, MODEM, PROPS, SIM
 from wwan_x1.meter import Link
-from wwan_x1.service import Collector, main
+from wwan_x1.service import Collector, Endpoint, main
 from wwan_x1.storage import Store
 
 
@@ -67,6 +68,39 @@ class CollectorBoundaryTests(unittest.TestCase):
         self.counts = (1, 200, 100)
         self.collector.poll(final=True)
         self.assertEqual(self.usage(), 20)
+
+    def test_card_actions_check_live_slots_even_after_listing(self):
+        c = self.collector
+        self.store.record([("B", "", "", "eSIM"), ("C", "", "", "SIM")], [])
+        self.assertEqual([(card["iccid"], card["recognized"]) for card in c.cards()],
+                         [("A", True), ("B", False), ("C", False)])
+        objects = {"/m": {MODEM: {"Sim": "/active", "SimSlots": ["/", "/second"]}},
+                   "/active": {SIM: {"SimIdentifier": "A"}},
+                   "/second": {SIM: {"SimIdentifier": "B", "Active": False}}}
+        c.hardware.managed_objects = Mock(return_value=objects)
+        with patch("wwan_x1.service.Polkit.Authority.get_sync"):
+            handlers = Endpoint(c).handlers
+        for iccid in ("A", "B"):
+            with self.assertRaisesRegex(ValueError, "仍识别"):
+                handlers["ArchiveCard"](iccid)
+        handlers["ArchiveCard"]("C")
+        self.assertTrue(handlers["Cards"]()[2]["archived"])
+        handlers["RestoreCard"]("C")
+        self.assertFalse(handlers["Cards"]()[2]["archived"])
+
+    def test_card_management_requires_configure_permission(self):
+        with patch("wwan_x1.service.Polkit.Authority.get_sync") as authority:
+            endpoint = Endpoint(self.collector)
+        check = authority.return_value.check_authorization_sync
+        check.return_value.get_is_authorized.return_value = False
+        for method, args in (("ArchiveCard", ("A",)), ("RestoreCard", ("A",))):
+            invocation = Mock()
+            endpoint.handlers[method] = Mock()
+            params = GLib.Variant("(" + "".join(api.METHODS[method]) + ")", args)
+            endpoint.dispatch(None, ":1.20", api.PATH, api.NAME, method, params, invocation)
+            self.assertEqual(check.call_args.args[1], "org.wwan.x1.configure")
+            self.assertEqual(invocation.return_dbus_error.call_args.args[0], api.NAME + ".Denied")
+            endpoint.handlers[method].assert_not_called()
 
     def test_modem_manager_replacement_clears_backoff(self):
         self.collector.hardware.signal_attempts["/m"] = 600
