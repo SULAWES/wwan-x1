@@ -131,13 +131,19 @@ class Collector:
         self.require_detached(iccid)
         self.store.set_archived(iccid, True)
 
+    def delete_card(self, iccid, confirmed):
+        if not confirmed:
+            raise ValueError("请先确认删除这张 SIM 卡的全部本地记录")
+        self.require_detached(iccid)
+        self.store.delete_card(iccid)
+
 
 class Endpoint:
     def __init__(self, collector):
         self.authority = Polkit.Authority.get_sync(None)
         store = collector.store
         self.handlers = {"Status": collector.status, "Cards": collector.cards, "Usage": store.usage,
-                         "ArchiveCard": collector.archive_card,
+                         "ArchiveCard": collector.archive_card, "DeleteCard": collector.delete_card,
                          "RestoreCard": lambda iccid: store.set_archived(iccid, False),
                          "Rename": store.rename, "SavePlan": store.save_plan,
                          "DeletePlan": store.delete_plan, "CalibratePlan": store.calibrate_plan,

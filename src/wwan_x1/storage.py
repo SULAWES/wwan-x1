@@ -82,6 +82,14 @@ class Store:
             if not self.db.execute("UPDATE sims SET archived=? WHERE iccid=?", (archived, iccid)).rowcount:
                 raise ValueError("未知的 ICCID")
 
+    def delete_card(self, iccid):
+        with self.db:
+            self.db.execute("DELETE FROM usage WHERE iccid=?", (iccid,))
+            # Deleting plans also deletes their calibrations via the foreign key.
+            self.db.execute("DELETE FROM plans WHERE iccid=?", (iccid,))
+            if not self.db.execute("DELETE FROM sims WHERE iccid=?", (iccid,)).rowcount:
+                raise ValueError("未知的 ICCID")
+
     def save_plan(self, iccid, plan_id, quota, start, end, cycle):
         self.require_card(iccid)
         first, last = dates(start, end)

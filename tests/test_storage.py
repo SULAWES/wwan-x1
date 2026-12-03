@@ -61,6 +61,32 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.cards(today), before)
         self.assertEqual(self.store.alerts(today), alerts)
 
+    def test_delete_card_is_atomic_and_scoped(self):
+        today = date(2024, 2, 1)
+        for plan_id, iccid in enumerate(("a", "b"), 1):
+            self.store.save_plan(iccid, 0, 100, "2024-01-01", "2024-02-02", "once")
+            self.store.calibrate_plan(iccid, plan_id, 99, today=today)
+        self.store.set_archived("a", True)
+        before = self.store.cards(today)
+        usage = self.store.usage("2024-01-01", "2024-02-02")
+        self.store.db.execute("""CREATE TRIGGER abort_delete BEFORE DELETE ON sims
+                                 BEGIN SELECT RAISE(ABORT, 'test rollback'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "test rollback"):
+            self.store.delete_card("a")
+        self.assertEqual(self.store.cards(today), before)
+        self.assertEqual(self.store.usage("2024-01-01", "2024-02-02"), usage)
+
+        self.store.db.execute("DROP TRIGGER abort_delete")
+        self.store.delete_card("a")
+        self.assertEqual(self.store.cards(today), [before[1]])
+        self.assertEqual(self.store.usage("2024-01-01", "2024-02-02")["total"], 510)
+        self.assertEqual([r[0] for r in self.store.db.execute("SELECT plan_id FROM plan_calibrations")], [2])
+        self.assertEqual(self.store.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        with self.assertRaisesRegex(ValueError, "未知的 ICCID"):
+            self.store.delete_card("a")
+        self.store.record([("a", "", "", "SIM")], [])
+        self.assertEqual(self.store.cards(today)[0]["plans"], [])
+
     def test_plans_and_alerts(self):
         self.store.save_plan("a", 0, 101, "2024-01-31", "2024-03-02", "monthly")
         self.store.rename("a", "旅行卡")

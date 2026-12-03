@@ -39,6 +39,8 @@ wwan-x1 gui
 
 卡片标题旁的菜单可归档已移出的 SIM 卡。归档后，卡片从默认列表隐藏，套餐提醒暂停，历史流量仍可按卡查询。勾选「仅查看已归档的 SIM 卡」即可查看套餐并手动恢复。采集器在任一卡槽重新识别到同一 ICCID 时也会自动恢复。
 
+同一菜单中的「删除本地记录」会在确认后永久删除该 ICCID 在 wwan-x1 中的资料、套餐、用量校准及全部流量记录。归档和删除前，服务会重新检查当前 SIM 及其他卡槽，仍被识别的卡受到保护。这些操作只修改本机数据库，实体 SIM 卡和 eSIM Profile 均不受影响。
+
 ```sh
 wwan-x1 status
 wwan-x1 cards
@@ -55,6 +57,8 @@ wwan-x1 mode prefer-5g
 ```
 
 将 `ICCID` 设为 `wwan-x1 cards` 显示的卡号。编辑已有套餐时给 `plan` 加上 `--id` 和套餐编号。多基带设备切换制式时，使用 `--modem` 指定 `status` 列出的对象路径。界面和 CLI 使用基带公布的允许制式与首选制式组合。「5G 优先」要求同时允许 4G 和 5G 且明确首选 5G。「自动」要求基带公布覆盖其制式且无首选项的组合。
+
+运行 `wwan-x1 delete-card "$ICCID"` 会在终端中要求确认。脚本可用 `--yes` 明确确认删除。D-Bus 的 `Cards()` 保留完整列表，并返回每张卡的 `archived` 和 `recognized` 状态。写操作 `ArchiveCard(iccid)`、`RestoreCard(iccid)` 和 `DeleteCard(iccid, confirmed)` 沿用现有的配置权限。
 
 ## 计量口径
 

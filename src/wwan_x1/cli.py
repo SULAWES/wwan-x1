@@ -22,6 +22,9 @@ def parser():
     cards.add_argument("--archived", action="store_true", help="仅列出已归档的 SIM 卡")
     for cmd, help_text in (("archive-card", "归档 SIM 卡"), ("restore-card", "恢复已归档的 SIM 卡")):
         sub.add_parser(cmd, help=help_text).add_argument("iccid")
+    delete_card = sub.add_parser("delete-card", help="永久删除这张卡的全部本地记录")
+    delete_card.add_argument("iccid")
+    delete_card.add_argument("--yes", action="store_true", help="确认删除此 ICCID 的本地资料、套餐、校准及流量记录")
     usage = sub.add_parser("usage", help="查询流量（默认本月）")
     today = date.today()
     usage.add_argument("--start", default=today.replace(day=1).isoformat())
@@ -92,6 +95,8 @@ def render(cmd, data):
         return "已归档 SIM 卡"
     if cmd == "restore-card":
         return "已恢复 SIM 卡"
+    if cmd == "delete-card":
+        return "已删除 SIM 卡的本地记录"
     return "已保存"
 
 
@@ -112,6 +117,16 @@ def main(argv=None):
                 return 0
         elif cmd in ("archive-card", "restore-card"):
             data = request("ArchiveCard" if cmd == "archive-card" else "RestoreCard", a.iccid)
+        elif cmd == "delete-card":
+            if not a.yes:
+                if not sys.stdin.isatty():
+                    raise ValueError("非交互模式下请用 --yes 确认删除本地记录")
+                print(f"永久删除 ICCID {a.iccid} 的本地资料、套餐、校准及全部流量记录？[y/N] ",
+                      end="", file=sys.stderr, flush=True)
+                if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+                    print("已取消删除", file=sys.stderr)
+                    return 1
+            data = request("DeleteCard", a.iccid, True)
         elif cmd == "rename":
             data = request("Rename", a.iccid, a.name)
         elif cmd == "plan":

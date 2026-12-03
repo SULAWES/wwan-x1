@@ -83,17 +83,32 @@ class CollectorBoundaryTests(unittest.TestCase):
         for iccid in ("A", "B"):
             with self.assertRaisesRegex(ValueError, "仍识别"):
                 handlers["ArchiveCard"](iccid)
+            with self.assertRaisesRegex(ValueError, "仍识别"):
+                handlers["DeleteCard"](iccid, True)
         handlers["ArchiveCard"]("C")
         self.assertTrue(handlers["Cards"]()[2]["archived"])
         handlers["RestoreCard"]("C")
         self.assertFalse(handlers["Cards"]()[2]["archived"])
+        with self.assertRaisesRegex(ValueError, "确认删除"):
+            handlers["DeleteCard"]("C", False)
+        handlers["DeleteCard"]("C", True)
+        self.assertEqual([card["iccid"] for card in handlers["Cards"]()], ["A", "B"])
+
+        objects.clear()  # Unplugged between samples, while the meter still tracks A.
+        with self.assertRaisesRegex(ValueError, "仍识别"):
+            handlers["DeleteCard"]("A", True)
+        c.hardware.scan.side_effect = None
+        c.hardware.scan.return_value = ([], [], [])
+        c.poll()
+        handlers["DeleteCard"]("A", True)
+        self.assertEqual([card["iccid"] for card in c.cards()], ["B"])
 
     def test_card_management_requires_configure_permission(self):
         with patch("wwan_x1.service.Polkit.Authority.get_sync") as authority:
             endpoint = Endpoint(self.collector)
         check = authority.return_value.check_authorization_sync
         check.return_value.get_is_authorized.return_value = False
-        for method, args in (("ArchiveCard", ("A",)), ("RestoreCard", ("A",))):
+        for method, args in (("ArchiveCard", ("A",)), ("RestoreCard", ("A",)), ("DeleteCard", ("A", True))):
             invocation = Mock()
             endpoint.handlers[method] = Mock()
             params = GLib.Variant("(" + "".join(api.METHODS[method]) + ")", args)
@@ -101,6 +116,23 @@ class CollectorBoundaryTests(unittest.TestCase):
             self.assertEqual(check.call_args.args[1], "org.wwan.x1.configure")
             self.assertEqual(invocation.return_dbus_error.call_args.args[0], api.NAME + ".Denied")
             endpoint.handlers[method].assert_not_called()
+
+    def test_unknown_sim_inventory_blocks_archive_and_delete(self):
+        c = self.collector
+        c.hardware.managed_objects = Mock(return_value={"/m": {MODEM: {"SimSlots": ["/slot"]}}})
+        with patch("wwan_x1.hardware.properties", side_effect=GLib.Error("cannot read slot")):
+            with self.assertRaisesRegex(ValueError, "无法确认"):
+                c.delete_card("A", True)
+        with patch("wwan_x1.hardware.properties", return_value={}):
+            with self.assertRaisesRegex(ValueError, "ICCID"):
+                c.archive_card("A")
+        c.hardware.managed_objects.side_effect = GLib.Error("MM restarting")
+        with self.assertRaisesRegex(ValueError, "无法确认"):
+            c.delete_card("A", True)
+        c.sleeping = True
+        with self.assertRaisesRegex(ValueError, "休眠"):
+            c.archive_card("A")
+        self.assertFalse(c.cards()[0]["archived"])
 
     def test_modem_manager_replacement_clears_backoff(self):
         self.collector.hardware.signal_attempts["/m"] = 600

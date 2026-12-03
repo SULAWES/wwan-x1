@@ -139,7 +139,27 @@ class Cards:
             add("restore", "恢复 SIM 卡", True, lambda: change("RestoreCard", "已恢复 SIM 卡"))
         else:
             add("archive", "归档 SIM 卡", not card["recognized"], lambda: change("ArchiveCard", "已归档 SIM 卡"))
+        add("delete", "删除本地记录", not card["recognized"], lambda: self.confirm_delete_card(card))
         return button
+
+    def confirm_delete_card(self, card):
+        dialog = Adw.MessageDialog.new(
+            self.win, "删除这张 SIM 卡的本地记录？",
+            f"ICCID {card['iccid']}\n将永久删除这张卡在 wwan-x1 中的资料、套餐、用量校准及全部历史流量。"
+            "实体 SIM 卡和 eSIM Profile 均不受影响。")
+        dialog.add_response("cancel", "取消")
+        dialog.add_response("delete", "删除本地记录")
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def respond(_, response):
+            if response == "delete":
+                self.win.submit(lambda: request("DeleteCard", card["iccid"], True),
+                                lambda _: self.win.reload_cards(), on_success="已删除本地记录")
+
+        dialog.connect("response", respond)
+        dialog.present()
 
     def update(self, cards, *, presence_only=False):
         # Leave an open menu in place when only the current plan's byte count changes.

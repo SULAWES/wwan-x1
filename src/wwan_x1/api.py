@@ -9,7 +9,7 @@ METHODS = {
     "Status": (), "Cards": (), "Alerts": (),
     "Usage": ("s", "s", "s", "s", "s"),
     "Rename": ("s", "s"),
-    "ArchiveCard": ("s",), "RestoreCard": ("s",),
+    "ArchiveCard": ("s",), "RestoreCard": ("s",), "DeleteCard": ("s", "b"),
     "SavePlan": ("s", "x", "x", "s", "s", "s"),
     "DeletePlan": ("s", "x"),
     "CalibratePlan": ("s", "x", "x", "s"),
