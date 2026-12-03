@@ -109,25 +109,47 @@ class Hardware:
         self.bus = bus
         self.signal_attempts = {}
 
+    def managed_objects(self):
+        return call(self.bus, MM, MM_ROOT, OBJECTS, "GetManagedObjects")
+
+    def sim_objects(self, objects, *, require_complete=False):
+        paths = set()
+        for interfaces in objects.values():
+            if MODEM in interfaces:
+                modem = interfaces[MODEM]
+                paths.update(modem.get("SimSlots", []))
+                paths.add(modem.get("Sim", "/"))
+        sims = {}
+        for path in paths - {"/"}:
+            sim = objects.get(path, {}).get(SIM)
+            if not sim or not sim.get("SimIdentifier"):
+                try:
+                    sim = properties(self.bus, MM, path, SIM)
+                except GLib.Error:
+                    if require_complete:
+                        raise
+                    continue  # A slot may disappear while enumerating.
+            if require_complete and not sim.get("SimIdentifier"):
+                raise ValueError("尚无法读取卡槽的 ICCID，请稍后重试")
+            sims[path] = sim
+        return sims
+
     def scan(self, *, enable_signal=False):
-        objects = call(self.bus, MM, MM_ROOT, OBJECTS, "GetManagedObjects")
+        objects = self.managed_objects()
         modems = {p: obj for p, obj in objects.items() if MODEM in obj}
         try:
             devices = host_devices(self.bus) if modems else {}
         except GLib.Error:
             devices = {}
-        sims, bearers, views, links = {}, {}, [], []
+        sims = self.sim_objects(objects)
+        bearers, views, links = {}, [], []
         for path, interfaces in modems.items():
             modem = interfaces[MODEM]
-            for key, target, iface in (("SimSlots", sims, SIM), ("Bearers", bearers, BEARER)):
-                paths = list(modem.get(key, []))
-                if iface == SIM:
-                    paths.append(modem.get("Sim", "/"))
-                for child in set(paths) - {"/"} - target.keys():
-                    try:
-                        target[child] = properties(self.bus, MM, child, iface)
-                    except GLib.Error:
-                        continue  # The slot or bearer disappeared while enumerating.
+            for child in set(modem.get("Bearers", [])) - {"/"} - bearers.keys():
+                try:
+                    bearers[child] = properties(self.bus, MM, child, BEARER)
+                except GLib.Error:
+                    continue
             view, sessions = describe(path, interfaces, sims, bearers, devices)
             views.append(view)
             links.extend(sessions)

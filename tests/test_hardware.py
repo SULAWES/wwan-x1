@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
-from wwan_x1.hardware import GPP, MODEM, SIGNAL, Hardware, describe, set_mode
+from wwan_x1.hardware import GPP, MODEM, SIGNAL, SIM, Hardware, describe, set_mode
 from wwan_x1.radio import ANY, mode_description, modes, signal_value
 
 
@@ -18,6 +18,18 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(mode_description((ANY, 0)), "自动")
         self.assertEqual(mode_description((ANY, 16)), "自动（优先 5G）")
         self.assertEqual(mode_description((24, 16)), "4G / 5G（优先 5G）")
+
+    def test_scan_recognizes_current_and_inactive_slots(self):
+        objects = {"/m": {MODEM: {"Sim": "/primary", "SimSlots": ["/", "/other"]}},
+                   "/primary": {SIM: {"SimIdentifier": "A"}}}
+        hardware = Hardware(None)
+        with patch.object(hardware, "managed_objects", return_value=objects), \
+             patch("wwan_x1.hardware.host_devices", return_value={}), \
+             patch("wwan_x1.hardware.properties", return_value={"SimIdentifier": "B", "Active": False}) as read:
+            views, cards, _ = hardware.scan()
+        read.assert_called_once_with(None, "org.freedesktop.ModemManager1", "/other", SIM)
+        self.assertEqual([v["iccid"] for v in views], ["A"])
+        self.assertEqual({card[0] for card in cards}, {"A", "B"})
 
     def test_signal_backoff_only_after_failure(self):
         hardware = Hardware(None)
