@@ -1,0 +1,8 @@
+{
+  "uuid": "wwan-x1@sulawes.github.io",
+  "name": "wwan-x1",
+  "description": "在顶栏查看移动网络信号、实时速率和 SIM 套餐余量。",
+  "shell-version": ["50"],
+  "version": 1,
+  "url": "https://github.com/SULAWES/wwan-x1"
+}

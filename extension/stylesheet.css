@@ -1,0 +1,10 @@
+.popup-menu-item.wwan-x1-section:insensitive { color: inherit; }
+
+.wwan-x1-details {
+    spacing: 0.35em;
+    min-width: 18em;
+    max-width: 27em;
+}
+
+.wwan-x1-row { spacing: 1em; }
+.wwan-x1-heading { font-weight: bold; }
