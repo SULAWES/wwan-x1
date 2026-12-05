@@ -1,10 +1,54 @@
-.popup-menu-item.wwan-x1-section:insensitive { color: inherit; }
-
-.wwan-x1-details {
-    spacing: 0.35em;
-    min-width: 18em;
-    max-width: 27em;
+.popup-menu-item.wwan-x1-section {
+    padding: 0.65em 0.85em;
 }
 
-.wwan-x1-row { spacing: 1em; }
-.wwan-x1-heading { font-weight: bold; }
+.popup-menu-item.wwan-x1-section:insensitive,
+.popup-menu-item.wwan-x1-mode-info:insensitive,
+.button.wwan-x1-rates:insensitive {
+    color: inherit;
+}
+
+.popup-menu-item.wwan-x1-separator {
+    padding: 0.18em 0.85em;
+}
+
+.wwan-x1-section-body {
+    width: 19.2em;
+    spacing: 0.8em;
+}
+
+.wwan-x1-group { spacing: 0.85em; }
+.wwan-x1-rows { spacing: 0.75em; }
+.wwan-x1-row { spacing: 0.65em; }
+.wwan-x1-identity, .wwan-x1-rate-column { spacing: 0.3em; }
+.wwan-x1-signal-icon { icon-size: 1.75em; }
+.wwan-x1-caption { font-size: 0.94em; }
+.wwan-x1-access { max-width: 8em; }
+
+.wwan-x1-heading {
+    font-size: 1.2em;
+    font-weight: bold;
+}
+
+.button.wwan-x1-rates {
+    padding: 0.9em 0.8em;
+    spacing: 0.85em;
+    border-radius: 0.7em;
+    font-weight: normal;
+}
+
+.wwan-x1-rate-value {
+    font-size: 1.1em;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+.wwan-x1-balance {
+    font-size: 1.7em;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+.slider.wwan-x1-progress { -barlevel-height: 0.45em; }
+.wwan-x1-mode-value { max-width: 7em; }
+.wwan-x1-mode-detail { max-width: 15em; }
