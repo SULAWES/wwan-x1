@@ -19,6 +19,21 @@ wwan-x1 gui
 
 也可以从 GNOME 应用菜单打开「wwan-x1」。采集服务随系统启动。通知定时器在用户的图形会话中运行。系统数据库位于 `/var/lib/wwan-x1/usage.sqlite3`。活动本地会话通过系统 D-Bus 查询统计及保存套餐，制式请求由发起操作的用户直接提交给 ModemManager，由系统现有的权限策略授权。
 
+## 可选的 GNOME Shell 顶栏扩展
+
+在 GNOME Shell 50 中，先按上节安装并启动采集服务，再以当前桌面用户运行以下命令。
+
+```sh
+make extension-install
+gnome-extensions enable wwan-x1@sulawes.github.io
+```
+
+如果首次启用时提示找不到扩展，或更新后仍显示旧版，请注销并重新登录 GNOME，再运行启用命令。
+
+顶栏显示信号图标、网络制式和当前套餐的剩余流量。点击可查看 SIM、接入运营商、信号读数、收发速率、IP 地址、本周期套餐进度及到期日。多基带时优先显示已连接的设备。「网络模式」只列出该基带支持的选项，通过现有 CLI 切换。菜单底部可以打开 wwan-x1 主程序。
+
+扩展每三秒异步读取系统 D-Bus 的 `Status()`。休眠时暂停，唤醒后恢复。单独卸载扩展可运行 `make extension-uninstall`。要分发扩展，运行 `make extension-pack`，生成的 ZIP 位于 `dist/wwan-x1@sulawes.github.io.shell-extension.zip`。接收方可以用 `gnome-extensions install --force <ZIP文件>` 安装，再按上面的步骤启用。
+
 ## 卸载
 
 关闭应用窗口，在仓库根目录运行 `sudo make uninstall`。它会停止并禁用采集服务，清理程序、桌面入口和服务配置，并在发起 sudo 的用户会话在线时关闭其提醒定时器。删除总线权限配置后，卸载流程会重新加载 D-Bus 配置。其他曾启用提醒的用户可在卸载前运行 `systemctl --user disable --now wwan-x1-notify.timer`。卸载保留 `/var/lib/wwan-x1/usage.sqlite3` 和用户提醒状态，重新安装后可以继续查看历史流量和套餐。`DESTDIR` 卸载只作用于指定的暂存目录。

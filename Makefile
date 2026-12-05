@@ -45,3 +45,26 @@ endif
 
 test:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
+
+EXTENSION_UUID := wwan-x1@sulawes.github.io
+EXTENSION_ZIP := dist/$(EXTENSION_UUID).shell-extension.zip
+EXTENSION_DIR := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/gnome-shell/extensions/$(EXTENSION_UUID)
+
+.PHONY: extension-install extension-uninstall extension-pack
+extension-pack: $(EXTENSION_ZIP)
+
+$(EXTENSION_ZIP): extension/metadata.json extension/extension.js extension/indicator.js extension/stylesheet.css
+	mkdir -p dist
+	gnome-extensions pack --force --extra-source=indicator.js --out-dir=dist extension
+
+extension-install: $(EXTENSION_ZIP)
+	gnome-extensions install --force "$(EXTENSION_ZIP)"
+
+extension-uninstall:
+	@if test -d "$(EXTENSION_DIR)"; then \
+		if gnome-extensions info "$(EXTENSION_UUID)" >/dev/null 2>&1; then \
+			gnome-extensions uninstall "$(EXTENSION_UUID)"; \
+		else \
+			$(RM) -r "$(EXTENSION_DIR)"; \
+		fi; \
+	fi

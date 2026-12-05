@@ -1,3 +1,4 @@
 /WWAN.md
 __pycache__/
 *.py[cod]
+/dist/*.shell-extension.zip
