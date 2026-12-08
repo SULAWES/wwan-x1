@@ -4,7 +4,7 @@ Fedora Workstation / GNOME 上的移动宽带监控器。系统服务按 SIM 的
 
 ## 在 Fedora 上安装
 
-需要 Python 3.10 或更新版本、GTK 4、Libadwaita 1.4 或更新版本，以及发行版提供的 PyGObject。以下命令在仓库根目录执行。
+需要 Python 3.10 或更新版本、GTK 4、Libadwaita 1.7 或更新版本，以及发行版提供的 PyGObject。以下命令在仓库根目录执行。
 
 ```sh
 sudo dnf install make python3 python3-gobject gtk4 libadwaita polkit ModemManager NetworkManager

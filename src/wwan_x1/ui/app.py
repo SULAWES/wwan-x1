@@ -9,6 +9,7 @@ from ..api import request
 from .cards import Cards
 from .overview import Overview
 from .usage import Usage
+from .widgets import install_css
 
 
 class Window(Adw.ApplicationWindow):
@@ -21,7 +22,7 @@ class Window(Adw.ApplicationWindow):
         self.stack = Adw.ViewStack()
         self.overview, self.usage, self.cards = Overview(self), Usage(self), Cards(self)
         for name, title, icon, view in (("overview", "概览", "network-cellular-symbolic", self.overview),
-                                        ("usage", "流量统计", "view-statistics-symbolic", self.usage),
+                                        ("usage", "流量统计", "network-transmit-receive-symbolic", self.usage),
                                         ("cards", "SIM 卡", "auth-sim-symbolic", self.cards)):
             self.stack.add_titled_with_icon(view.widget, name, title, icon)
         self.toolbar = Adw.ToolbarView()
@@ -118,5 +119,6 @@ class Window(Adw.ApplicationWindow):
 def run():
     app = Adw.Application(application_id="org.wwan.X1",
                           flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+    app.connect("startup", lambda _: install_css())
     app.connect("activate", lambda a: (a.get_active_window() or Window(a)).present())
     return app.run([])
