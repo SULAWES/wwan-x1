@@ -21,12 +21,14 @@ wwan-x1 gui
 
 ## 可选的 GNOME Shell 顶栏扩展
 
-在 GNOME Shell 50 中，先按上节安装并启动采集服务，再以当前桌面用户运行以下命令。
+在 GNOME Shell 50 或 51 中，先按上节安装并启动采集服务，再以当前桌面用户运行以下命令。
 
 ```sh
 make extension-install
 gnome-extensions enable wwan-x1@sulawes.github.io
 ```
+
+从 GNOME Shell 50 升级到 51 后，如果已安装的旧版扩展提示不兼容，请在新版项目目录中重新运行 `make extension-install`，无需重装采集服务。
 
 如果首次启用时提示找不到扩展，或更新后仍显示旧版，请注销并重新登录 GNOME，再运行启用命令。
 

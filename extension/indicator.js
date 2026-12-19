@@ -3,9 +3,12 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import {PACKAGE_VERSION} from 'resource:///org/gnome/shell/misc/config.js';
 import {BarLevel} from 'resource:///org/gnome/shell/ui/barLevel.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+const shellMajor = Number.parseInt(PACKAGE_VERSION, 10);
 
 const modes = new Map([
     ['auto', '自动'], ['prefer-5g', '5G 优先'], ['4g-only', '仅 4G'],
@@ -232,7 +235,7 @@ export const Indicator = GObject.registerClass(class WwanIndicator extends Panel
         this._modeMenu.visible = Boolean(modem?.modes?.some(key => modes.has(key)));
         this._modeDivider.visible = this._modeMenu.visible;
         if (!this._modeMenu.visible)
-            this._modeMenu.menu.close(false);
+            this._modeMenu.menu.close(shellMajor >= 51 ? {animate: false} : false);
         if (!modem) {
             this._heading.text = message;
             this.accessible_name = `wwan-x1 · ${message}`;
