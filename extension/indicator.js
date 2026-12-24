@@ -29,9 +29,11 @@ function rate(value) {
 function signalIcon(modem) {
     const levels = ['none', 'weak', 'ok', 'good', 'excellent'];
     let bars = 0;
-    if (modem.quality_recent && Number.isFinite(modem.quality))
+    const hasDbm = Number.isFinite(modem.dbm?.value);
+    // Without dBm, keep showing the last percentage; the text marks its age.
+    if (Number.isFinite(modem.quality) && (modem.quality_recent || !hasDbm))
         bars = [20, 40, 60, 80].filter(limit => modem.quality >= limit).length;
-    else if (Number.isFinite(modem.dbm?.value)) {
+    else if (hasDbm) {
         const limits = modem.dbm.metric === 'RSRP' ? [-120, -110, -100, -90] : [-110, -100, -90, -80];
         bars = limits.filter(limit => modem.dbm.value >= limit).length;
     }
@@ -253,9 +255,12 @@ export const Indicator = GObject.registerClass(class WwanIndicator extends Panel
         if (this._access.visible)
             this._access.text = modem.technology;
         const reading = modem.dbm;
-        this._signal.text = reading ? `${reading.value} dBm · ${reading.metric}` : '暂无 dBm 读数';
-        if (!reading && Number.isFinite(modem.quality))
-            this._signal.text += ` · ${modem.quality}%${modem.quality_recent ? '' : '（上次）'}`;
+        if (reading)
+            this._signal.text = `${reading.value} dBm · ${reading.metric}`;
+        else if (Number.isFinite(modem.quality))
+            this._signal.text = `${modem.quality}%${modem.quality_recent ? '' : '（上次读数）'}`;
+        else
+            this._signal.text = '暂无读数';
         this._download.text = `↓ ${rate(connected ? modem.rx_rate : null)}`;
         this._upload.text = `↑ ${rate(connected ? modem.tx_rate : null)}`;
         this._ipv4.text = connected && modem.ipv4.length ? modem.ipv4.join('\n') : '—';

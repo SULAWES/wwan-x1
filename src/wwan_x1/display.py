@@ -7,6 +7,21 @@ def rate(value):
     return "—" if value is None else format_bytes(value) + "/s"
 
 
+def signal_bars(modem):
+    """Return 0-4 bars; keep in step with signalIcon() in extension/indicator.js.
+
+    A stale percentage is used only without a dBm reading; the text marks its age.
+    """
+    if modem["quality"] is not None and (modem["quality_recent"] or not modem["dbm"]):
+        value, limits = modem["quality"], (20, 40, 60, 80)
+    elif modem["dbm"]:
+        value = modem["dbm"]["value"]
+        limits = (-120, -110, -100, -90) if modem["dbm"]["metric"] == "RSRP" else (-110, -100, -90, -80)
+    else:
+        return 0
+    return sum(value >= limit for limit in limits)
+
+
 def signal_text(modem):
     parts = []
     if modem["quality"] is not None:

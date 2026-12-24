@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from wwan_x1.display import signal_text
+from wwan_x1.display import signal_bars, signal_text
 from wwan_x1.hardware import GPP, MM, MM_ROOT, MODEM, OBJECTS, SIGNAL, SIM, Hardware, describe, set_mode
 from wwan_x1.radio import ANY, mode_description, modes, signal_value
 
@@ -50,6 +50,14 @@ class HardwareTests(unittest.TestCase):
                 view, _ = describe("/m", {MODEM: modem}, {}, {}, {})
                 self.assertIsNone(view["dbm"])
                 self.assertEqual(signal_text(view), expected)
+
+    def test_signal_bars_use_stale_quality_only_without_dbm(self):
+        rsrp, rssi = ({"value": -95, "metric": metric} for metric in ("RSRP", "RSSI"))
+        for quality, recent, dbm, expected in ((38, True, None, 1), (80, True, None, 4), (0, True, rsrp, 0),
+                                               (85, False, None, 4), (32, False, None, 1), (85, False, rsrp, 3),
+                                               (None, False, rssi, 2), (None, False, None, 0)):
+            with self.subTest(quality=quality, recent=recent, dbm=dbm):
+                self.assertEqual(signal_bars({"quality": quality, "quality_recent": recent, "dbm": dbm}), expected)
 
     def test_mode_call_signature_and_unsupported_rejection(self):
         with patch("wwan_x1.hardware.Gio.bus_get_sync"), patch(

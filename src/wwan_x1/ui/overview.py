@@ -1,6 +1,6 @@
 from gi.repository import Adw, Gtk
 
-from ..display import network_fields, plan_text, rate
+from ..display import network_fields, plan_text, rate, signal_bars
 from ..hardware import set_mode
 from ..plans import format_bytes
 from ..radio import MODE_LABELS
@@ -11,13 +11,9 @@ SECTIONS = (("SIM 与运营商", ("当前 SIM", "归属运营商", "接入运营
 SELECTABLE = {"当前 SIM", "IPv4", "IPv6"}
 
 
-def signal_icon(quality):
-    if quality is None:
-        return "network-cellular-signal-none-symbolic"
-    for limit, name in ((80, "excellent"), (55, "good"), (30, "ok"), (5, "weak")):
-        if quality >= limit:
-            return f"network-cellular-signal-{name}-symbolic"
-    return "network-cellular-signal-none-symbolic"
+def signal_icon(modem):
+    level = ("none", "weak", "ok", "good", "excellent")[signal_bars(modem)]
+    return f"network-cellular-signal-{level}-symbolic"
 
 
 class Overview:
@@ -96,7 +92,7 @@ class Overview:
         m = self.modems[idx]
         self.model.set_label(m["model"])
         self.state.set_label(" · ".join(filter(None, (m["state"], m["technology"]))))
-        self.icon.set_from_icon_name(signal_icon(m["quality"]))
+        self.icon.set_from_icon_name(signal_icon(m))
         self.rx.set(rate(m["rx_rate"]))
         self.tx.set(rate(m["tx_rate"]))
         for title, value in network_fields(m).items():
