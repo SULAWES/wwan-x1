@@ -169,6 +169,9 @@ export const Indicator = GObject.registerClass(class WwanIndicator extends Panel
         this._signal = row(details, '信号强度');
         this._ipv4 = row(details, 'IPv4');
         this._ipv6 = row(details, 'IPv6');
+        // A full IPv6 address rarely fits; keep both ends. The app shows it in full.
+        this._ipv6.clutter_text.set_line_wrap(false);
+        this._ipv6.clutter_text.set_ellipsize(Pango.EllipsizeMode.MIDDLE);
         this._network.add_child(details);
 
         this._divider = separator(this.menu);
