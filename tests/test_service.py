@@ -20,7 +20,7 @@ class CollectorBoundaryTests(unittest.TestCase):
         self.link = Link("/m", "/sim", "A", "00101", "wwan0", ("/bearer",))
         self.counts = (1, 100, 50)
         self.collector = Collector(Mock(), self.store)
-        self.collector.hardware.scan = Mock(side_effect=lambda **_: (
+        self.collector.hardware.scan = Mock(side_effect=lambda: (
             [{"path": "/m"}], [("A", "", "", "SIM")], [self.link]))
         meter = self.collector.meter
         meter.sample = partial(meter.sample, counter=lambda iface: self.counts)
@@ -46,7 +46,6 @@ class CollectorBoundaryTests(unittest.TestCase):
         self.counts = (1, 125, 60)
         self.sleep(True)
         self.assertEqual(self.usage(), 35)
-        self.collector.hardware.scan.assert_called_with(enable_signal=False)
         self.assertFalse(self.collector.meter.previous)
         self.counts = (1, 300, 90)
         self.collector.poll()
@@ -134,11 +133,11 @@ class CollectorBoundaryTests(unittest.TestCase):
             c.archive_card("A")
         self.assertFalse(c.cards()[0]["archived"])
 
-    def test_modem_manager_replacement_clears_backoff(self):
-        self.collector.hardware.signal_attempts["/m"] = 600
+    def test_modem_manager_replacement_invalidates_baseline(self):
+        self.assertTrue(self.collector.meter.previous)
         self.signals["NameOwnerChanged"](None, None, "/org/freedesktop/DBus", "org.freedesktop.DBus",
                                          "NameOwnerChanged", GLib.Variant("(sss)", (MM, ":1.1", ":1.2")))
-        self.assertEqual(self.collector.hardware.signal_attempts, {})
+        self.assertFalse(self.collector.meter.previous)
         self.collector.schedule.assert_called_once()
 
 

@@ -33,7 +33,7 @@ class Collector:
         if self.sleeping or (final and not self.meter.previous):
             return True
         try:
-            views, cards, links = self.hardware.scan(enable_signal=not final)
+            views, cards, links = self.hardware.scan()
             self.recognized = {card[0] for card in cards}
             wall = time.time()
             rates, deltas = self.meter.sample(links, time.clock_gettime(time.CLOCK_BOOTTIME), wall)
@@ -78,9 +78,6 @@ class Collector:
                 path = params.unpack()[0]
             else:
                 path = None  # A new MM owner can reuse object paths.
-                _, previous_owner, _ = params.unpack()
-                if previous_owner:
-                    self.hardware.signal_attempts.clear()
             self.meter.invalidate(path)
             self.schedule()
 

@@ -1,6 +1,4 @@
 """Read ModemManager sessions and NetworkManager host addresses on the system bus."""
-import logging
-import time
 from collections import defaultdict
 
 from gi.repository import Gio, GLib
@@ -107,7 +105,6 @@ def describe(path, interfaces, sims, bearers, devices):
 class Hardware:
     def __init__(self, bus):
         self.bus = bus
-        self.signal_attempts = {}
 
     def managed_objects(self):
         return call(self.bus, MM, MM_ROOT, OBJECTS, "GetManagedObjects")
@@ -134,7 +131,7 @@ class Hardware:
             sims[path] = sim
         return sims
 
-    def scan(self, *, enable_signal=False):
+    def scan(self):
         objects = self.managed_objects()
         modems = {p: obj for p, obj in objects.items() if MODEM in obj}
         try:
@@ -153,24 +150,7 @@ class Hardware:
             view, sessions = describe(path, interfaces, sims, bearers, devices)
             views.append(view)
             links.extend(sessions)
-            signal = interfaces.get(SIGNAL)
-            if enable_signal and signal is not None and modem.get("State", 0) >= 6:
-                self.enable_measurements(path, signal)
         return views, [card_info(s) for s in sims.values() if s.get("SimIdentifier")], links
-
-    def enable_measurements(self, path, signal):
-        if signal.get("Rate") or signal.get("RssiThreshold") or signal.get("ErrorRateThreshold"):
-            self.signal_attempts.pop(path, None)
-            return
-        if time.monotonic() < self.signal_attempts.get(path, 0):
-            return
-        try:
-            call(self.bus, MM, path, SIGNAL, "Setup", GLib.Variant("(u)", (15,)))
-        except GLib.Error as exc:
-            self.signal_attempts[path] = time.monotonic() + 600
-            logging.info("无法启用扩展信号读数：%s", exc.message)
-        else:
-            self.signal_attempts.pop(path, None)
 
 
 def set_mode(path, name):

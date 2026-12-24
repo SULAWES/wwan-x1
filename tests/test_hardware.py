@@ -1,9 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from gi.repository import GLib
-
-from wwan_x1.hardware import GPP, MODEM, SIGNAL, SIM, Hardware, describe, set_mode
+from wwan_x1.display import signal_text
+from wwan_x1.hardware import GPP, MM, MM_ROOT, MODEM, OBJECTS, SIGNAL, SIM, Hardware, describe, set_mode
 from wwan_x1.radio import ANY, mode_description, modes, signal_value
 
 
@@ -31,21 +30,26 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual([v["iccid"] for v in views], ["A"])
         self.assertEqual({card[0] for card in cards}, {"A", "B"})
 
-    def test_signal_backoff_only_after_failure(self):
+    def test_scan_only_reads_published_signal(self):
         hardware = Hardware(None)
-        with patch("wwan_x1.hardware.call", side_effect=[GLib.Error("failed"), None, None]) as setup, \
-             patch("wwan_x1.hardware.time.monotonic", return_value=100) as clock:
-            hardware.enable_measurements("/m", {})
-            clock.return_value = 699
-            hardware.enable_measurements("/m", {})
-            self.assertEqual(setup.call_count, 1)
-            clock.return_value = 700
-            hardware.enable_measurements("/m", {})
-            self.assertNotIn("/m", hardware.signal_attempts)
-            hardware.enable_measurements("/m", {"Rate": 15})
-            self.assertEqual(setup.call_count, 2)
-            hardware.enable_measurements("/m", {})  # Reporting was disabled again.
-            self.assertEqual(setup.call_count, 3)
+        modem = {"State": 11, "AccessTechnologies": 1 << 14, "SignalQuality": (50, True)}
+        for signal, expected in (({"Rate": 30, "Lte": {"rsrp": -98}}, "50% · -98 dBm RSRP"),
+                                 ({"Rate": 0}, "50%")):
+            objects = {"/m": {MODEM: modem, SIGNAL: signal}}
+            with self.subTest(signal=signal), patch("wwan_x1.hardware.host_devices", return_value={}), \
+                 patch("wwan_x1.hardware.call", return_value=objects) as send:
+                views, _, _ = hardware.scan()
+                send.assert_called_once_with(None, MM, MM_ROOT, OBJECTS, "GetManagedObjects")
+                self.assertEqual(signal_text(views[0]), expected)
+
+    def test_signal_quality_without_extended_signal(self):
+        for quality, recent, expected in ((65, True, "65%"), (65, False, "65%（上次读数）"),
+                                          (0, True, "0%"), (0, False, "暂无读数")):
+            with self.subTest(quality=quality, recent=recent):
+                modem = {"SignalQuality": (quality, recent)}
+                view, _ = describe("/m", {MODEM: modem}, {}, {}, {})
+                self.assertIsNone(view["dbm"])
+                self.assertEqual(signal_text(view), expected)
 
     def test_mode_call_signature_and_unsupported_rejection(self):
         with patch("wwan_x1.hardware.Gio.bus_get_sync"), patch(
